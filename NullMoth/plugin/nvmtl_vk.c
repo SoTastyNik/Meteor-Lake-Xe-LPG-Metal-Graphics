@@ -1186,7 +1186,11 @@ static int nvmtl_vk_initialize(void)
     { const char *e = getenv("NVMTL_PSTAT");
       // WindowServer gets no environment of ours: the flag file asks for compile statistics there (the pass shader lines)
       const int wsflag = getprogname() && !strcmp(getprogname(), "WindowServer") && access("/Library/GPUBundles/nvmtl-ws-pstat", F_OK) == 0;
-      g_pstat = have[13] && ((e && *e == '1') || wsflag); }
+      g_pstat = have[13] && ((e && *e == '1') || wsflag);
+      // v87: v86's boot had the flag file and logged nothing (the line below only spoke when on): say why, once
+      if (wsflag || (e && *e == '1') || (getprogname() && !strcmp(getprogname(), "WindowServer")))
+          syslog(LOG_ERR, "NullMoth: pstat: compile statistics %s (VK_KHR_pipeline_executable_properties %s, flag file %s, NVMTL_PSTAT %s)",
+                 g_pstat ? "requested" : "off", have[13] ? "present" : "ABSENT", wsflag ? "present" : "absent", e ? e : "unset"); }
     g_mutable = have[9] && !getenv("NVMTL_NO_TEXBUF");
     nvlog("vk: par3 VK_EXT_mutable_descriptor_type %s — texture buffers %s", have[9] ? "present" : "ABSENT",
           g_mutable ? "ON (mutable texture/storage bands)" : have[9] ? "OFF (NVMTL_NO_TEXBUF)" : "OFF");
@@ -5425,7 +5429,18 @@ static void nvmtl_clear_colour(VkClearColorValue *cv, uint32_t fmt, const float 
 
 static void nvmtl_private_depth_layout(nvk_cmdbuf *, nvk_image *, VkImageLayout);
 static void nvmtl_bind_gfx(nvk_cmdbuf *c, void *pipe);   /* v76: below, with nvmtl_vk_cmd_bind_pipeline */
+/* v87: the whole plugin-side pass begin (checks, clears, barriers, variant, framebuffer, Mesa's begin), for the census */
+static uint64_t g_bp_time;
+uint64_t nvmtl_vk_bp_time_take(void) { return __atomic_exchange_n(&g_bp_time, 0, __ATOMIC_RELAXED); }
+static int nvmtl_vk_cmd_begin_pass_body(nvk_cmdbuf *c, const nvk_pass *ps, nvk_pipeline *p);
 int nvmtl_vk_cmd_begin_pass(nvk_cmdbuf *c, const nvk_pass *ps, nvk_pipeline *p)
+{
+    const uint64_t bp0 = mach_absolute_time();
+    const int rc = nvmtl_vk_cmd_begin_pass_body(c, ps, p);
+    __atomic_add_fetch(&g_bp_time, mach_absolute_time() - bp0, __ATOMIC_RELAXED);
+    return rc;
+}
+static int nvmtl_vk_cmd_begin_pass_body(nvk_cmdbuf *c, const nvk_pass *ps, nvk_pipeline *p)
 {
     if (!p->rp || !ps->w || !ps->h) { nvlog("begin_render: apps2 no render pass or a %ux%u pass — pass REFUSED", ps->w, ps->h); return -1; }
     nvmtl_sample_pattern pattern = ps->sample_pattern;
