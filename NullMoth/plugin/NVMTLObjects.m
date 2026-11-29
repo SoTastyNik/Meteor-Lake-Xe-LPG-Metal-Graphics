@@ -3086,7 +3086,8 @@ static void nvmtl_enc_embedded(NVMTLRenderCommandEncoder *e, uint32_t set, NVMTL
             objc_setAssociatedObject(p, &kPtHash, hn, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
             extern int nvmtl_vk_pipeline_stats(void *pipe, char *out, size_t n);
             char st[600]; nvmtl_vk_pipeline_stats(p->_p.pipe, st, sizeof st);
-            nvlog("ptpso: vs %08x fs %08x | %s", hv, hf, st);
+            if (st[0]) syslog(LOG_ERR, "NullMoth: ptpso: vs %08x fs %08x | %s", hv, hf, st);   // v86: release nvlog drops it
+            else nvlog("ptpso: vs %08x fs %08x | %s", hv, hf, st);
             // the pass census names shaders by hash only: say once which Metal functions a hash is (release keeps syslog)
             id vf = p->_descriptor.vertexFunction, ff = p->_descriptor.fragmentFunction;
             NSString *vn = [vf isKindOfClass:[NVMTLFunction class]] ? ((NVMTLFunction *)vf)->_fname : nil;

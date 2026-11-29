@@ -1360,7 +1360,8 @@ static int nvmtl_vk_initialize(void)
     if (g_pstat) { p_pstat_props = (PFN_vkGetPipelineExecutablePropertiesKHR)pvkGetDeviceProcAddr(g_dev, "vkGetPipelineExecutablePropertiesKHR");
                    p_pstat_stats = (PFN_vkGetPipelineExecutableStatisticsKHR)pvkGetDeviceProcAddr(g_dev, "vkGetPipelineExecutableStatisticsKHR");
                    if (!p_pstat_props || !p_pstat_stats) g_pstat = 0;
-                   nvlog("pstat: per-pipeline compile statistics %s", g_pstat ? "ON (NVMTL_PSTAT=1)" : "unavailable"); }
+                   /* v86: syslog - a release nvlog keeps only failures, so v85's statistics never reached the log */
+                   syslog(LOG_ERR, "NullMoth: pstat: per-pipeline compile statistics %s", g_pstat ? "ON" : "unavailable"); }
     { extern void nvmtl_bl_hook_destroy(void); nvmtl_bl_hook_destroy(); }
     if (g_sample_locations) {
         pvkCmdSetSampleLocationsEXT = (PFN_vkCmdSetSampleLocationsEXT)pvkGetDeviceProcAddr(g_dev, "vkCmdSetSampleLocationsEXT");
@@ -5348,6 +5349,10 @@ int nvmtl_vk_cmd_begin(nvk_queue *q, nvk_cmdbuf *out)
 /* v85: mach time in vkCreateFramebuffer (one per render pass), for the frame timing census */
 static uint64_t g_fb_time;
 uint64_t nvmtl_vk_fb_time_take(void) { return __atomic_exchange_n(&g_fb_time, 0, __ATOMIC_RELAXED); }
+/* v86: and inside Mesa's render pass emulation (vk_render_pass.c: layout transitions and barriers around CmdBeginRendering) */
+static uint64_t g_rpb_time, g_rpe_time;
+void nvmtl_vk_rp_time_take(uint64_t out[2]) { out[0] = __atomic_exchange_n(&g_rpb_time, 0, __ATOMIC_RELAXED);
+                                              out[1] = __atomic_exchange_n(&g_rpe_time, 0, __ATOMIC_RELAXED); }
 static pthread_mutex_t g_rpv_lock = PTHREAD_MUTEX_INITIALIZER;
 static void *nvmtl_rp_variant(nvk_pipeline *p, uint32_t load, uint32_t was)
 {
@@ -5599,7 +5604,9 @@ int nvmtl_vk_cmd_begin_pass(nvk_cmdbuf *c, const nvk_pass *ps, nvk_pipeline *p)
               c->pt_t[c->pt_n] = (uint8_t)((ncol && ps->col[0]) ? ps->col[0]->tiling : 0);
               memset(c->pt_fs[c->pt_n], 0, sizeof c->pt_fs[c->pt_n]); }
       } }
-    pvkCmdBeginRenderPass(c->cb, &rbi, VK_SUBPASS_CONTENTS_INLINE);
+    { const uint64_t rb0 = mach_absolute_time();
+      pvkCmdBeginRenderPass(c->cb, &rbi, VK_SUBPASS_CONTENTS_INLINE);
+      __atomic_add_fetch(&g_rpb_time, mach_absolute_time() - rb0, __ATOMIC_RELAXED); }
     c->in_rp = 1;
     if (p->pipe) nvmtl_bind_gfx(c, p->pipe);
     VkViewport vp = { 0, (float)ps->h, (float)ps->w, -(float)ps->h, 0, 1 }; VkRect2D sc = { { 0, 0 }, { ps->w, ps->h } };
@@ -6183,7 +6190,10 @@ int nvmtl_pt_armed(void)
     return g_pt_left > 0;
 }
 void nvmtl_vk_cmd_end_render(nvk_cmdbuf *c) {
-    pvkCmdEndRenderPass(c->cb); c->in_rp = 0;
+    { const uint64_t re0 = mach_absolute_time();
+      pvkCmdEndRenderPass(c->cb);
+      __atomic_add_fetch(&g_rpe_time, mach_absolute_time() - re0, __ATOMIC_RELAXED); }
+    c->in_rp = 0;
     nvmtl_order_barrier(c);   /* v61_2: the pass's colour writes land before a following compute pass or copy reads them */
     if (c->pt_open && c->pt_pool) { pvkCmdWriteTimestamp(c->cb, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, (VkQueryPool)c->pt_pool, 2 * c->pt_n + 1); c->pt_n++; c->pt_open = 0; g_pt_left--; }
     (void)nvmtl_counter_flush(c); }
