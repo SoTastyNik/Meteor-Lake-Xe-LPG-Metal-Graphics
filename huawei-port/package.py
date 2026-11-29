@@ -26,6 +26,8 @@ HERE = Path(__file__).resolve().parent
 KERNEL, DESKTOP, MESA, PKG = (Path(a).resolve() for a in sys.argv[1:5])
 UP = R / 'latitude-runtime'
 NULLMOTH = ('https://github.com/nullmoth/nvidia-macos-driver/releases/download/v2.0.2/nullmoth-nvidia-2.0.2.tar.gz')
+LLVM_RELEASE = ('https://github.com/SoTastyNik/Meteor-Lake-Xe-LPG-Metal-Graphics/releases/download/air-runtime-llvm-1/'
+                'libLLVM.dylib')
 
 
 def sha(p):
@@ -95,13 +97,21 @@ def main():
             if member:
                 data = t.extractfile(member).read()
     if data is None:
+        # 2026-11-29: the durable copy, a release asset of this fork
+        try:
+            with urllib.request.urlopen(LLVM_RELEASE) as r:
+                data = r.read()
+        except OSError as e:
+            print('libLLVM.dylib release asset unavailable:', e)
+    if data is None:
         archive = PKG.parent / 'nullmoth-nvidia-2.0.2.tar.gz'
         if not archive.exists():
             urllib.request.urlretrieve(NULLMOTH, archive)
         with tarfile.open(archive) as t:
             member = next(m for m in t.getmembers() if m.name.endswith('/' + llvm_rel) or m.name == llvm_rel)
             data = t.extractfile(member).read()
-    # a copy from our own package was ad-hoc re-signed by sign() below: the v83 package's (CI 45561884064) is accepted too
+    # a copy from our own package was ad-hoc re-signed by sign() below: the v83 package's (CI 45561884064), which the
+    # release asset air-runtime-llvm-1 also holds, is accepted too
     signed_copies = {'2a6d807ce8f3a3ab772e8f861ff40cff63363b90ee1d80ca7e289147b39405aa'}
     assert hashlib.sha256(data).hexdigest() in {sums[llvm_rel]} | signed_copies, 'libLLVM.dylib does not match the runtime hash'
     (PKG / llvm_rel).write_bytes(data)

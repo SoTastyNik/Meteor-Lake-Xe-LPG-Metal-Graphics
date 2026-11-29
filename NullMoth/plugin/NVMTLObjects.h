@@ -131,7 +131,7 @@ extern id gNVMTLMainDevice;
   CFTimeInterval _legacyKernelStart, _legacyKernelEnd;
   uint64_t _traceCommitNS;
   uint64_t _createdNS, _capWaitNS; // v75, WindowServer: when it was made (CLOCK_MONOTONIC_RAW), and the wait for queue capacity
-  uint64_t _cpuNs[12]; uint32_t _nDraws, _nPasses; // v76, WindowServer: CPU time spent in this plugin by kind (NVWS_*), mach units
+  uint64_t _cpuNs[14]; uint32_t _nDraws, _nPasses; // v76, WindowServer: CPU time spent in this plugin by kind (NVWS_*), mach units
   nvmtl_gpu_interval _gpuTiming; BOOL _gpuTimingSeen, _gpuTimingInvalid;
   NSMutableArray *_parts, *_scheduledHandlers;
   NSUInteger _nextPart;
@@ -163,7 +163,11 @@ extern id gNVMTLMainDevice;
 #include <mach/mach_time.h>
 enum { NVWS_PASS, NVWS_DRAW, NVWS_BIND, NVWS_SET, NVWS_END, NVWS_COMMIT,
        /* v79: the setters by kind (NVWS_SET is what is left), and the descriptor sets inside NVWS_BIND */
-       NVWS_SET_BUF, NVWS_SET_BYTES, NVWS_SET_TEX, NVWS_SET_SAMP, NVWS_SET_PSO, NVWS_BIND_SETS, NVWS_N };
+       NVWS_SET_BUF, NVWS_SET_BYTES, NVWS_SET_TEX, NVWS_SET_SAMP, NVWS_SET_PSO, NVWS_BIND_SETS,
+       /* v85: inside the pipeline setter, the Vulkan render pass begin of the encoder's first pipeline (render pass variant,
+          framebuffer, clears, barriers, vkCmdBeginRenderPass): what dynamic rendering would replace */
+       NVWS_PASS_VK, NVWS_N };
+_Static_assert(NVWS_N <= 14, "NVMTLCommandBuffer _cpuNs holds 14 kinds");
 extern int gNvWsCpu;
 typedef struct { __unsafe_unretained NVMTLCommandBuffer *cb; uint64_t t0; int k; } nvws_scope;
 static inline void nvws_scope_end(nvws_scope *s) { if (s->t0 && s->cb) s->cb->_cpuNs[s->k] += mach_absolute_time() - s->t0; }
@@ -235,8 +239,6 @@ uint32_t nvmtl_geoms_from_descriptor(id desc, nvmtl_geom *out, uint32_t max, int
      (embedded argument-buffer fields, mesh replay): nvmtl_bufslot_dict. */
   __unsafe_unretained NVMTLBuffer *_vbS[32], *_fbS[32]; NSUInteger _vbO[32], _fbO[32]; uint32_t _vbBits, _fbBits; BOOL _vbStale, _fbStale;
   __unsafe_unretained id _embFn[2]; int8_t _embNeed[2];   // v79: whether the last function per stage has embedded/static bindings
-  // v83: the last setBytes data per stage and index 0-7 (its ring copy, kept by the command buffer)
-  __unsafe_unretained NVMTLBuffer *_bytesB[2][8]; size_t _bytesOff[2][8]; uint32_t _bytesLen[2][8];
 } @end
 @interface NVMTLRenderCommandEncoder ()
 - (BOOL)nvmtlBuildPass:(MTLRenderPassDescriptor *)d;
