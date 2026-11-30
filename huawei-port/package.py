@@ -122,7 +122,16 @@ def main():
         if rel.startswith('Library/GPUBundles/nvmtl/') and not rel.endswith(('/libvulkan_intel.dylib', '/libdrm.2.dylib')):
             copy_verified(rel, sums, PKG / rel)
     for name in ['libvulkan_intel.dylib', 'libdrm.2.dylib']:
-        shutil.copy2(MESA / 'nvmtl' / name, nvmtl / name)
+        if (MESA / 'nvmtl' / name).is_file():
+            shutil.copy2(MESA / 'nvmtl' / name, nvmtl / name)
+            continue
+        # 2026-11-30: the Mesa artifact of mesa_run expired (14 days) and Mesa cannot be rebuilt here (no macOS arm64
+        # runners): the same ANV and libdrm come from the earlier package (workflow input llvm_run)
+        assert prev and Path(prev).exists(), f'no Mesa build output and no earlier package for {name}'
+        with tarfile.open(prev) as t:
+            member = next(m for m in t.getmembers() if m.name.endswith('/Library/GPUBundles/nvmtl/' + name))
+            (nvmtl / name).write_bytes(t.extractfile(member).read())
+        print(f'{name} taken from the earlier package {prev}')
     copy_verified('Library/GPUBundles/nvmtl-allow.txt', sums, lib / 'GPUBundles/nvmtl-allow.txt')
 
     # Firmware (GuC 70.53.0 / HuC 8.5.4 / DMC 2.23 / GSC 102.1.15.1926: same Meteor Lake firmware Linux loads on this laptop)

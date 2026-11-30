@@ -116,6 +116,8 @@ jobs:
           github-token: ${{ github.token }}
       - uses: actions/download-artifact@v4
         if: ${{ inputs.mesa_run }}
+        # its artifact lives 14 days; without it package.py takes ANV and libdrm from the llvm_run package
+        continue-on-error: true
         with:
           name: mesa
           path: out/mesa
