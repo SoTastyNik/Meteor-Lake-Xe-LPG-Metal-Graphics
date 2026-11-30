@@ -28,6 +28,9 @@ UP = R / 'latitude-runtime'
 NULLMOTH = ('https://github.com/nullmoth/nvidia-macos-driver/releases/download/v2.0.2/nullmoth-nvidia-2.0.2.tar.gz')
 LLVM_RELEASE = ('https://github.com/SoTastyNik/Meteor-Lake-Xe-LPG-Metal-Graphics/releases/download/air-runtime-llvm-1/'
                 'libLLVM.dylib')
+MESA_RELEASE = 'https://github.com/SoTastyNik/Meteor-Lake-Xe-LPG-Metal-Graphics/releases/download/mesa-anv-1/'
+MESA_SHA = {'libvulkan_intel.dylib': '560be39107e829fe7d151253ccfaf7e7ba801f329a1934e1cec5e912d24a888c',
+            'libdrm.2.dylib': 'f56a2e55c591cff9baa6e7e1e2ce38b8fbe6ebc3cbc154f4543164d061335be6'}
 
 
 def sha(p):
@@ -127,11 +130,18 @@ def main():
             continue
         # 2026-11-30: the Mesa artifact of mesa_run expired (14 days) and Mesa cannot be rebuilt here (no macOS arm64
         # runners): the same ANV and libdrm come from the earlier package (workflow input llvm_run)
-        assert prev and Path(prev).exists(), f'no Mesa build output and no earlier package for {name}'
-        with tarfile.open(prev) as t:
-            member = next(m for m in t.getmembers() if m.name.endswith('/Library/GPUBundles/nvmtl/' + name))
-            (nvmtl / name).write_bytes(t.extractfile(member).read())
-        print(f'{name} taken from the earlier package {prev}')
+        if prev and Path(prev).exists():
+            with tarfile.open(prev) as t:
+                member = next(m for m in t.getmembers() if m.name.endswith('/Library/GPUBundles/nvmtl/' + name))
+                (nvmtl / name).write_bytes(t.extractfile(member).read())
+            print(f'{name} taken from the earlier package {prev}')
+            continue
+        # the durable copy: release mesa-anv-1 of this fork (the v87/v88 build, ad-hoc signed; re-signed below)
+        with urllib.request.urlopen(MESA_RELEASE + name) as r:
+            data = r.read()
+        assert hashlib.sha256(data).hexdigest() == MESA_SHA[name], f'{name} from the release does not match'
+        (nvmtl / name).write_bytes(data)
+        print(f'{name} taken from the release mesa-anv-1')
     copy_verified('Library/GPUBundles/nvmtl-allow.txt', sums, lib / 'GPUBundles/nvmtl-allow.txt')
 
     # Firmware (GuC 70.53.0 / HuC 8.5.4 / DMC 2.23 / GSC 102.1.15.1926: same Meteor Lake firmware Linux loads on this laptop)
