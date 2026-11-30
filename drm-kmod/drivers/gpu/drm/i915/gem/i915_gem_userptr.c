@@ -296,7 +296,18 @@ static int i915_gem_object_userptr_unbind(struct drm_i915_gem_object *obj)
 	return err;
 }
 
+#ifdef NMXKPI
+static int __i915_gem_object_userptr_submit_init(struct drm_i915_gem_object *obj, bool zero_ok);
+
 int i915_gem_object_userptr_submit_init(struct drm_i915_gem_object *obj)
+{
+	return __i915_gem_object_userptr_submit_init(obj, true);
+}
+
+static int __i915_gem_object_userptr_submit_init(struct drm_i915_gem_object *obj, bool zero_ok)
+#else
+int i915_gem_object_userptr_submit_init(struct drm_i915_gem_object *obj)
+#endif
 {
 	const unsigned long num_pages = obj->base.size >> PAGE_SHIFT;
 	struct page **pvec;
@@ -350,7 +361,7 @@ int i915_gem_object_userptr_submit_init(struct drm_i915_gem_object *obj)
 				     &pvec[pinned]);
 		if (ret == 0)
 			ret = -EFAULT;
-		if (ret < 0 && ret != -EINTR && ret != -ERESTARTSYS &&
+		if (ret < 0 && zero_ok && ret != -EINTR && ret != -ERESTARTSYS &&
 		    nmx_userptr_zero_fill(obj, pvec, pinned, num_pages, ret) == 0) {
 			zero = true;
 			pinned = num_pages;
@@ -664,6 +675,16 @@ i915_gem_userptr_ioctl(struct drm_device *dev,
 	 * in order to detect if the mmu is destroyed.
 	 */
 	ret = i915_gem_userptr_init__mmu_notifier(obj);
+#ifdef NMXKPI
+	/*
+	 * v88: wire the pages now, as Apple's driver does for newBufferWithBytesNoCopy, not at the first submission that
+	 * uses the object: the process may free that memory in between (CoreAnimation did, 2026-11-30), and then the
+	 * submission had nothing to wire. Wired here, the pages stay with the object whatever the process does with the
+	 * range. If they cannot be wired now the import fails, and the Metal plugin copies the buffer instead.
+	 */
+	if (ret == 0)
+		ret = __i915_gem_object_userptr_submit_init(obj, false);
+#endif
 	if (ret == 0)
 		ret = drm_gem_handle_create(file, &obj->base, &handle);
 
