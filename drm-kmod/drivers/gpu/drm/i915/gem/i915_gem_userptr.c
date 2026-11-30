@@ -76,6 +76,50 @@ i915_gem_userptr_init__mmu_notifier(struct drm_i915_gem_object *obj)
 					    &i915_gem_userptr_notifier_ops);
 }
 
+#ifdef NMXKPI
+/*
+ * v88: the user's memory behind a userptr object could not be wired at submission (WindowServer, 2026-11-30: 33 pages
+ * of a client-storage stand-in, kIOReturnCannotWire for writing and reading - CoreAnimation had already freed them).
+ * The execbuffer failed with EFAULT, Mesa marked the device lost and the plugin aborted WindowServer: the session was
+ * logged out. The object gets zeroed pages of its own instead, so this buffer reads as zeros and the GPU writes nowhere
+ * that matters; the frame goes on. Released by nmx_userptr_release, never handed to unpin_user_pages.
+ */
+static void nmx_userptr_release(struct page **pvec, unsigned long n, bool zero)
+{
+	unsigned long i;
+
+	if (!zero) {
+		unpin_user_pages(pvec, n);
+		return;
+	}
+	for (i = 0; i < n; i++)
+		if (pvec[i])
+			__free_page(pvec[i]);
+}
+
+static int nmx_userptr_zero_fill(struct drm_i915_gem_object *obj, struct page **pvec, unsigned long pinned,
+				 unsigned long num_pages, int why)
+{
+	static unsigned int said;
+	unsigned long i;
+
+	if (pinned)
+		unpin_user_pages(pvec, pinned);
+	memset(pvec, 0, num_pages * sizeof(*pvec));
+	for (i = 0; i < num_pages; i++) {
+		pvec[i] = alloc_page(GFP_KERNEL | __GFP_ZERO);
+		if (!pvec[i]) {
+			nmx_userptr_release(pvec, i, true);
+			return -ENOMEM;
+		}
+	}
+	if (said++ < 16 || (said & 255) == 0)
+		pr_err("NullMoth userptr: 0x%lx + %lu pages could not be wired (%d) - zeroed pages stand in, the submission goes on (%u so far)\n",
+		       (unsigned long)obj->userptr.ptr, num_pages, why, said);
+	return 0;
+}
+#endif
+
 static void i915_gem_object_userptr_drop_ref(struct drm_i915_gem_object *obj)
 {
 	struct page **pvec = NULL;
@@ -91,7 +135,12 @@ static void i915_gem_object_userptr_drop_ref(struct drm_i915_gem_object *obj)
 	if (pvec) {
 		const unsigned long num_pages = obj->base.size >> PAGE_SHIFT;
 
+#ifdef NMXKPI
+		nmx_userptr_release(pvec, num_pages, obj->userptr.nmx_zero_pages);
+		obj->userptr.nmx_zero_pages = false;
+#else
 		unpin_user_pages(pvec, num_pages);
+#endif
 		kvfree(pvec);
 	}
 }
@@ -254,6 +303,9 @@ int i915_gem_object_userptr_submit_init(struct drm_i915_gem_object *obj)
 	unsigned int gup_flags = 0;
 	unsigned long notifier_seq;
 	int pinned, ret;
+#ifdef NMXKPI
+	bool zero = false;
+#endif
 
 	if (obj->userptr.notifier.mm != current->mm)
 		return -EFAULT;
@@ -298,6 +350,12 @@ int i915_gem_object_userptr_submit_init(struct drm_i915_gem_object *obj)
 				     &pvec[pinned]);
 		if (ret == 0)
 			ret = -EFAULT;
+		if (ret < 0 && ret != -EINTR && ret != -ERESTARTSYS &&
+		    nmx_userptr_zero_fill(obj, pvec, pinned, num_pages, ret) == 0) {
+			zero = true;
+			pinned = num_pages;
+			break;
+		}
 #else
 		ret = pin_user_pages_fast(obj->userptr.ptr + pinned * PAGE_SIZE,
 					  num_pages - pinned, gup_flags,
@@ -326,6 +384,9 @@ int i915_gem_object_userptr_submit_init(struct drm_i915_gem_object *obj)
 	if (!obj->userptr.page_ref++) {
 		obj->userptr.pvec = pvec;
 		obj->userptr.notifier_seq = notifier_seq;
+#ifdef NMXKPI
+		obj->userptr.nmx_zero_pages = zero;
+#endif
 		pvec = NULL;
 		ret = ____i915_gem_object_get_pages(obj);
 	}
@@ -337,7 +398,11 @@ out_unlock:
 
 out:
 	if (pvec) {
+#ifdef NMXKPI
+		nmx_userptr_release(pvec, pinned, zero);
+#else
 		unpin_user_pages(pvec, pinned);
+#endif
 		kvfree(pvec);
 	}
 

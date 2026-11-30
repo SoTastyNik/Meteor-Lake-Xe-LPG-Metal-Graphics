@@ -5430,8 +5430,9 @@ static void nvmtl_clear_colour(VkClearColorValue *cv, uint32_t fmt, const float 
 static void nvmtl_private_depth_layout(nvk_cmdbuf *, nvk_image *, VkImageLayout);
 static void nvmtl_bind_gfx(nvk_cmdbuf *c, void *pipe);   /* v76: below, with nvmtl_vk_cmd_bind_pipeline */
 /* v87: the whole plugin-side pass begin (checks, clears, barriers, variant, framebuffer, Mesa's begin), for the census */
-static uint64_t g_bp_time;
+static uint64_t g_bp_time, g_bpt_time;
 uint64_t nvmtl_vk_bp_time_take(void) { return __atomic_exchange_n(&g_bp_time, 0, __ATOMIC_RELAXED); }
+uint64_t nvmtl_vk_bpt_time_take(void) { return __atomic_exchange_n(&g_bpt_time, 0, __ATOMIC_RELAXED); }
 static int nvmtl_vk_cmd_begin_pass_body(nvk_cmdbuf *c, const nvk_pass *ps, nvk_pipeline *p);
 int nvmtl_vk_cmd_begin_pass(nvk_cmdbuf *c, const nvk_pass *ps, nvk_pipeline *p)
 {
@@ -5611,6 +5612,7 @@ static int nvmtl_vk_cmd_begin_pass_body(nvk_cmdbuf *c, const nvk_pass *ps, nvk_p
         pvkCmdSetSampleLocationsEXT(c->cb, &locations);
     }
     { extern int nvmtl_pt_armed(void);
+      const uint64_t pt0 = mach_absolute_time();    // v88: the bench's own pass timing, apart from the pass begin
       if (nvmtl_pt_armed() && c->pt_n < 128 && g_timestamp_bits) {
           if (!c->pt_pool) { VkQueryPoolCreateInfo qi = { VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO, NULL, 0, VK_QUERY_TYPE_TIMESTAMP, 256, 0 };
               VkQueryPool qp; if (pvkCreateQueryPool(g_dev, &qi, NULL, &qp) == VK_SUCCESS) { pvkCmdResetQueryPool(c->cb, qp, 0, 256); c->pt_pool = (void *)qp; } }
@@ -5618,7 +5620,8 @@ static int nvmtl_vk_cmd_begin_pass_body(nvk_cmdbuf *c, const nvk_pass *ps, nvk_p
               c->pt_w[c->pt_n] = ps->w; c->pt_h[c->pt_n] = ps->h; c->pt_f[c->pt_n] = ncol ? cf[0] : (p->has_depth ? 1000u + p->dfmt : 0u); c->pt_open = 1;
               c->pt_t[c->pt_n] = (uint8_t)((ncol && ps->col[0]) ? ps->col[0]->tiling : 0);
               memset(c->pt_fs[c->pt_n], 0, sizeof c->pt_fs[c->pt_n]); }
-      } }
+      }
+      __atomic_add_fetch(&g_bpt_time, mach_absolute_time() - pt0, __ATOMIC_RELAXED); }
     { const uint64_t rb0 = mach_absolute_time();
       pvkCmdBeginRenderPass(c->cb, &rbi, VK_SUBPASS_CONTENTS_INLINE);
       __atomic_add_fetch(&g_rpb_time, mach_absolute_time() - rb0, __ATOMIC_RELAXED); }

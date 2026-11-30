@@ -718,6 +718,9 @@ struct drm_i915_gem_object {
 			struct mmu_interval_notifier notifier;
 			struct page **pvec;
 			int page_ref;
+#ifdef NMXKPI
+			bool nmx_zero_pages;	/* v88: pvec holds zeroed pages of our own, not the user's (i915_gem_userptr.c) */
+#endif
 		} userptr;
 #endif
 
