@@ -367,8 +367,9 @@ static PFN_vkCreateRenderPass2 pvkCreateRenderPass2;
  * vkCmdBeginRendering: no VkRenderPass variant per load action, no VkFramebuffer per pass, and no pass through Mesa's
  * render pass emulation (vk_render_pass.c), which ANV uses for vkCmdBeginRenderPass. The barriers and layout changes
  * the render pass carried (external dependencies ALL_COMMANDS g_bar_w -> g_bar_rw, colour TRANSFER_SRC <->
- * COLOR_ATTACHMENT, depth to DEPTH_STENCIL_ATTACHMENT) are recorded here as they were. Opt-in for the A/B test:
- * /Library/GPUBundles/nvmtl-ws-dynrender, read when the device is made (pipelines of both kinds never mix in a pass).
+ * COLOR_ATTACHMENT, depth to DEPTH_STENCIL_ATTACHMENT) are recorded here as they were. v90: on by default (v89 A/B: no
+ * faults, pass begin + end in Mesa 0.17 -> 0.13 ms per command buffer); /Library/GPUBundles/nvmtl-ws-no-dynrender turns it
+ * off, read when the device is made (pipelines of both kinds never mix in a pass).
  */
 static int g_dynr;
 static PFN_vkCmdBeginRendering pvkCmdBeginRendering;
@@ -1198,7 +1199,7 @@ static int nvmtl_vk_initialize(void)
       // WindowServer gets no environment of ours: the flag file asks for compile statistics there (the pass shader lines)
       const int wsflag = getprogname() && !strcmp(getprogname(), "WindowServer") && access("/Library/GPUBundles/nvmtl-ws-pstat", F_OK) == 0;
       g_pstat = have[13] && ((e && *e == '1') || wsflag);
-      g_dynr = getprogname() && !strcmp(getprogname(), "WindowServer") && access("/Library/GPUBundles/nvmtl-ws-dynrender", F_OK) == 0;
+      g_dynr = getprogname() && !strcmp(getprogname(), "WindowServer") && access("/Library/GPUBundles/nvmtl-ws-no-dynrender", F_OK) != 0;
       // v87: v86's boot had the flag file and logged nothing (the line below only spoke when on): say why, once
       if (wsflag || (e && *e == '1') || (getprogname() && !strcmp(getprogname(), "WindowServer")))
           syslog(LOG_ERR, "NullMoth: pstat: compile statistics %s (VK_KHR_pipeline_executable_properties %s, flag file %s, NVMTL_PSTAT %s)",
@@ -1462,7 +1463,7 @@ static int nvmtl_vk_initialize(void)
         pvkCmdBeginRendering = (PFN_vkCmdBeginRendering)pvkGetDeviceProcAddr(g_dev, "vkCmdBeginRendering");
         pvkCmdEndRendering = (PFN_vkCmdEndRendering)pvkGetDeviceProcAddr(g_dev, "vkCmdEndRendering");
         if (!pvkCmdBeginRendering || !pvkCmdEndRendering) g_dynr = 0;
-        syslog(LOG_ERR, "NullMoth: v89 dynamic rendering %s", g_dynr ? "ON (nvmtl-ws-dynrender): single-sample passes begin with vkCmdBeginRendering"
+        syslog(LOG_ERR, "NullMoth: v89 dynamic rendering %s", g_dynr ? "ON (default; nvmtl-ws-no-dynrender turns it off): single-sample passes begin with vkCmdBeginRendering"
                                                                      : "requested but vkCmdBeginRendering is missing - render passes");
     }
     pvkCreateBufferView = (PFN_vkCreateBufferView)pvkGetDeviceProcAddr(g_dev, "vkCreateBufferView");
@@ -3573,11 +3574,18 @@ static VkDescriptorSet nvmtl_snapshot_set_md(nvk_cmdbuf *c, uint32_t which, uint
 static VkDescriptorSet nvmtl_snapshot_set_m(nvk_cmdbuf *c, uint32_t which, uint32_t stex_hi, const uint64_t *mask, const uint64_t *tb)
 { return nvmtl_snapshot_set_md(c, which, stex_hi, mask, tb, VK_NULL_HANDLE, NULL); }
 #define NVMTL_COPY_HAS(m, i) ((m) && (((m)[(i) >> 6] >> ((i) & 63)) & 1))
+/* v90: inside the descriptor sets (0.43-0.47 ms per command buffer in v88/v89): the set allocation (cached batches,
+   pools under g_desc_lock) and vkUpdateDescriptorSets (ANV builds each descriptor there), apart from the rest */
+static uint64_t g_dsa_time, g_dsu_time, g_dsu_writes;
+void nvmtl_vk_ds_time_take(uint64_t out[3]) { out[0] = __atomic_exchange_n(&g_dsa_time, 0, __ATOMIC_RELAXED);
+                                              out[1] = __atomic_exchange_n(&g_dsu_time, 0, __ATOMIC_RELAXED);
+                                              out[2] = __atomic_exchange_n(&g_dsu_writes, 0, __ATOMIC_RELAXED); }
 static VkDescriptorSet nvmtl_snapshot_set_md(nvk_cmdbuf *c, uint32_t which, uint32_t stex_hi, const uint64_t *mask, const uint64_t *tb,
                                              VkDescriptorSet from, const uint64_t *copym)
 {
     VkDescriptorSet set = VK_NULL_HANDLE; VkDescriptorPool pool = VK_NULL_HANDLE;
     VkResult r = VK_ERROR_OUT_OF_POOL_MEMORY;
+    const uint64_t dsa0 = mach_absolute_time();
     if (c->ndcache) {
         set = (VkDescriptorSet)c->dcache[--c->ndcache];
         pool = (VkDescriptorPool)c->dcachepool;
@@ -3638,6 +3646,7 @@ static VkDescriptorSet nvmtl_snapshot_set_md(nvk_cmdbuf *c, uint32_t which, uint
         c->skipped++; return VK_NULL_HANDLE;
     }
     c->sets[c->nsets++] = (nvk_setref){ pool, set };
+    __atomic_add_fetch(&g_dsa_time, mach_absolute_time() - dsa0, __ATOMIC_RELAXED);
     VkWriteDescriptorSet w[NVMTL_NBIND];
     VkCopyDescriptorSet cp[NVMTL_NBIND]; uint32_t ncp = 0;
     if (!from) copym = NULL;
@@ -3700,7 +3709,10 @@ static VkDescriptorSet nvmtl_snapshot_set_md(nvk_cmdbuf *c, uint32_t which, uint
         w[nw++] = (VkWriteDescriptorSet){ VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, NULL, set, NVMTL_BINDING_NUMBER(i), 0, 1, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, &ii[i], NULL, NULL };
     }
     nvmtl_enc78_count(E78C_WRITES, nw); nvmtl_enc78_count(E78C_COPIES, ncp);
-    pvkUpdateDescriptorSets(g_dev, nw, w, ncp, cp);
+    { const uint64_t dsu0 = mach_absolute_time();
+      pvkUpdateDescriptorSets(g_dev, nw, w, ncp, cp);
+      __atomic_add_fetch(&g_dsu_time, mach_absolute_time() - dsu0, __ATOMIC_RELAXED);
+      __atomic_add_fetch(&g_dsu_writes, nw + ncp, __ATOMIC_RELAXED); }
     return set;
 }
 /*
