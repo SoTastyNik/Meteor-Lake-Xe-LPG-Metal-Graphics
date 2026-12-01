@@ -3432,7 +3432,19 @@ static void nvmtl_perf_submit(unsigned sets, const uint64_t *pt)
             (unsigned long long)g_wit_ok, (unsigned long long)g_wit_waited, (unsigned long long)g_wit_leak,
             (unsigned long long)g_wit_blind, (unsigned long long)g_wit_ctl_fired, (unsigned long long)g_wit_ctl_run, s);
 }
+static uint64_t g_as_time, g_as_count, g_bds_time;   /* v91: address table snapshots, graphics descriptor set binds */
+void nvmtl_vk_bind_time_take(uint64_t out[3]) { out[0] = __atomic_exchange_n(&g_as_time, 0, __ATOMIC_RELAXED);
+                                                out[1] = __atomic_exchange_n(&g_as_count, 0, __ATOMIC_RELAXED);
+                                                out[2] = __atomic_exchange_n(&g_bds_time, 0, __ATOMIC_RELAXED); }
+static int nvmtl_address_snapshot_body(nvk_cmdbuf *c, uint32_t which, VkDescriptorBufferInfo *out);
 static int nvmtl_address_snapshot(nvk_cmdbuf *c, uint32_t which, VkDescriptorBufferInfo *out) {
+    const uint64_t t0 = mach_absolute_time();
+    const int r = nvmtl_address_snapshot_body(c, which, out);
+    __atomic_add_fetch(&g_as_time, mach_absolute_time() - t0, __ATOMIC_RELAXED);
+    __atomic_add_fetch(&g_as_count, 1, __ATOMIC_RELAXED);
+    return r;
+}
+static int nvmtl_address_snapshot_body(nvk_cmdbuf *c, uint32_t which, VkDescriptorBufferInfo *out) {
     unsigned slot = c->address_count % NVMTL_TABLES_PER_PAGE;
     nvmtl_address_page *page = c->address_pages;
     if (slot == 0) {
@@ -3446,9 +3458,10 @@ static int nvmtl_address_snapshot(nvk_cmdbuf *c, uint32_t which, VkDescriptorBuf
     }
     uint64_t *addresses = (uint64_t *)((uint8_t *)page->buffer.map + slot * NVMTL_TABLE_BYTES);
     nvmtl_bindtable *t = c->table;
+    const uint64_t dummy = nvmtl_vk_buffer_address(&g_dummyBuf);
     for (unsigned i = 0; i < NVMTL_NBUF; ++i) {
         nvmtl_slot *s = t ? &t->s[which][i] : NULL;
-        addresses[i] = s && s->kind == NVMTL_SLOT_BUF ? s->address + s->off : nvmtl_vk_buffer_address(&g_dummyBuf);
+        addresses[i] = s && s->kind == NVMTL_SLOT_BUF ? s->address + s->off : dummy;
     }
     uint64_t self = nvmtl_vk_buffer_address(&page->buffer);
     if (!self) nvlog("address table: page has no device address - array_ref<void> arguments will read 0");
@@ -3989,7 +4002,9 @@ void nvmtl_vk_cmd_bind_set(nvk_cmdbuf *c, nvk_pipeline *p)
         nvmtl_enc78_count(E78C_BINDSKIP, 1);
         return;
     }
-    pvkCmdBindDescriptorSets(c->cb, VK_PIPELINE_BIND_POINT_GRAPHICS, (VkPipelineLayout)p->layout, 0, g_heapSet ? 3 : 2, s, nvmtl_table_ubo() ? 2 : 0, dyn);
+    { const uint64_t t0 = mach_absolute_time();
+      pvkCmdBindDescriptorSets(c->cb, VK_PIPELINE_BIND_POINT_GRAPHICS, (VkPipelineLayout)p->layout, 0, g_heapSet ? 3 : 2, s, nvmtl_table_ubo() ? 2 : 0, dyn);
+      __atomic_add_fetch(&g_bds_time, mach_absolute_time() - t0, __ATOMIC_RELAXED); }
     c->bs_valid = 1; c->bs_layout = p->layout; c->bs_set[0] = (void *)s[0]; c->bs_set[1] = (void *)s[1]; c->bs_set[2] = (void *)s[2];
     c->bs_dyn[0] = dyn[0]; c->bs_dyn[1] = dyn[1];
 }
@@ -8055,11 +8070,20 @@ int nvmtl_vk_gpu_timestamp(uint64_t *cpu_ns, uint64_t *gpu)
     return ok ? 0 : -1;
 }
 
+/*
+ * v91: a buffer's device address never changes while it lives, and it was asked of ANV at every buffer bind and 32+1
+ * times per address table snapshot (empty slots point at the dummy buffer, plus the page's own address) - two
+ * snapshots a draw, ~165 draws a WindowServer command buffer. Kept with the buffer, keyed by its handle (a destroyed
+ * nvk_buffer is zeroed, so a handle reused later finds no stale address).
+ */
 uint64_t nvmtl_vk_buffer_address(nvk_buffer *b)
 {
     if (!b || !b->buf || !pvkGetBufferDeviceAddress) return 0;
+    if (__atomic_load_n(&b->bda_buf, __ATOMIC_ACQUIRE) == b->buf) return __atomic_load_n(&b->bda, __ATOMIC_RELAXED);
     VkBufferDeviceAddressInfo i = { VK_STRUCTURE_TYPE_BUFFER_DEVICE_ADDRESS_INFO, NULL, (VkBuffer)b->buf };
-    return pvkGetBufferDeviceAddress(g_dev, &i);
+    const uint64_t a = pvkGetBufferDeviceAddress(g_dev, &i);
+    if (a) { __atomic_store_n(&b->bda, a, __ATOMIC_RELAXED); __atomic_store_n(&b->bda_buf, b->buf, __ATOMIC_RELEASE); }
+    return a;
 }
 
 int nvmtl_vk_cmd_fill_buffer(nvk_cmdbuf *c, nvk_buffer *b, size_t offset, size_t size, uint8_t value)

@@ -712,6 +712,7 @@ static void nvmtl_ws_timing_census(NVMTLCommandBuffer *cb, double deviceStart, d
             extern uint64_t nvmtl_vk_bp_time_take(void);
             extern uint64_t nvmtl_vk_bpt_time_take(void);
             extern void nvmtl_vk_ds_time_take(uint64_t out[3]);
+            extern void nvmtl_vk_bind_time_take(uint64_t out[3]);
             uint64_t dsT[3]; nvmtl_vk_ds_time_take(dsT);
             uint64_t rpT[2]; nvmtl_vk_rp_time_take(rpT);
             static mach_timebase_info_data_t tb; if (!tb.denom) mach_timebase_info(&tb);
@@ -738,10 +739,7 @@ static void nvmtl_ws_timing_census(NVMTLCommandBuffer *cb, double deviceStart, d
                    "stage binds: plain %llu, static samplers %llu, embedded fields %llu; "
                    "sets per buffer: new %.1f, reused %.1f, cached %.1f, writes %.1f, copies %.1f; "
                    "new because: first %.1f, descriptor %.1f, table %.1f, wider %.1f; kept by offset %.1f, binds skipped %.1f; "
-                   "changed: buffers %.1f, textures %.1f, samplers %.1f, storage %.1f; "
-                   "v85 pass begin in Vulkan %.2f (framebuffers %.2f, vkCmdBeginRenderPass %.2f), vkCmdEndRenderPass %.2f; "
-                   "v87 begin_pass body %.2f (pass timing %.2f); "
-                   "v90 descriptor sets: allocation %.2f, vkUpdateDescriptorSets %.2f for %.1f descriptors",
+                   "changed: buffers %.1f, textures %.1f, samplers %.1f, storage %.1f",
                    gWsEncN, plugin, gWsEncSum / n,
                    gWsCpu[NVWS_PASS] * u, gWsCpu[NVWS_DRAW] * u, gWsCpu[NVWS_BIND] * u, setters * u, gWsCpu[NVWS_END] * u,
                    gWsCpu[NVWS_COMMIT] * u, gWsPasses / n, gWsDraws / n, (unsigned long long)bc[1], (unsigned long long)bc[0],
@@ -751,9 +749,17 @@ static void nvmtl_ws_timing_census(NVMTLCommandBuffer *cb, double deviceStart, d
                    (unsigned long long)ec[0], (unsigned long long)ec[1], (unsigned long long)ec[2],
                    setD[0] / n, setD[1] / n, setD[2] / n, setD[3] / n, setD[4] / n,
                    setD[5] / n, setD[6] / n, setD[7] / n, setD[8] / n, setD[9] / n, setD[10] / n,
-                   setD[11] / n, setD[12] / n, setD[13] / n, setD[14] / n,
-                   gWsCpu[NVWS_PASS_VK] * u, nvmtl_vk_fb_time_take() * u, rpT[0] * u, rpT[1] * u, nvmtl_vk_bp_time_take() * u,
-                   nvmtl_vk_bpt_time_take() * u, dsT[0] * u, dsT[1] * u, (double)dsT[2] / n);
+                   setD[11] / n, setD[12] / n, setD[13] / n, setD[14] / n);
+            // v91: its own line - v90's fields at the end of the one above came out as "<decode: missing data>"
+            uint64_t bT[3]; nvmtl_vk_bind_time_take(bT);
+            syslog(LOG_ERR, "NullMoth: frame timing pass and binding detail over %llu: "
+                   "v85 pass begin in Vulkan %.2f (framebuffers %.2f, vkCmdBeginRenderPass %.2f), vkCmdEndRenderPass %.2f; "
+                   "v87 begin_pass body %.2f (pass timing %.2f); "
+                   "v90 descriptor sets: allocation %.2f, vkUpdateDescriptorSets %.2f for %.1f descriptors; "
+                   "v91 address snapshots %.2f for %.1f, vkCmdBindDescriptorSets %.2f",
+                   gWsEncN, gWsCpu[NVWS_PASS_VK] * u, nvmtl_vk_fb_time_take() * u, rpT[0] * u, rpT[1] * u,
+                   nvmtl_vk_bp_time_take() * u, nvmtl_vk_bpt_time_take() * u, dsT[0] * u, dsT[1] * u, (double)dsT[2] / n,
+                   bT[0] * u, (double)bT[1] / n, bT[2] * u);
         }
         nvmtl_vk_mesa_census();
         memset(gWsPathSum, 0, sizeof gWsPathSum); memset(gWsPathMax, 0, sizeof gWsPathMax); gWsPathN = 0;
