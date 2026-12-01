@@ -40,6 +40,7 @@ typedef struct { void *rp; void *pipe; void *layout; int has_depth; uint32_t dfm
     uint64_t shape_identity;
     uint32_t lin;
     uint64_t tbm[2][4]; uint32_t tbany;
+    uint32_t dynr;   /* v89: made for dynamic rendering (VkPipelineRenderingCreateInfo, no render pass) */
 } nvk_pipeline;
 void nvmtl_vk_pipeline_destroy(nvk_pipeline *p);
 typedef struct { void *pool; nvk_buffer stage; } nvk_queue;
@@ -80,6 +81,8 @@ typedef struct { void *cb; void *fb; void *pool; void *dset[2]; void *depth_view
                     graphics descriptor sets bound last (layout, sets, dynamic offsets) */
                  uint32_t dyn_req, dyn_off; void *dyn_page;
                  unsigned bs_valid; void *bs_layout, *bs_set[3]; uint32_t bs_dyn[2];
+                 /* v89: a pass begun with vkCmdBeginRendering, and its colour images to put back in TRANSFER_SRC at the end */
+                 unsigned dr_on, dr_n; void *dr_img[NVMTL_NCOL]; uint32_t dr_lvl[NVMTL_NCOL], dr_lay[NVMTL_NCOL], dr_cnt[NVMTL_NCOL];
                } nvk_cmdbuf;
 int  nvmtl_vk_init(void);
 int nvmtl_vk_sample_positions_backend(void);
@@ -252,7 +255,7 @@ typedef struct { nvk_image *col[NVMTL_NCOL]; void *colview[NVMTL_NCOL]; uint32_t
     uint32_t ds_level, ds_layer;
     uint32_t colfmt[NVMTL_NCOL], resfmt[NVMTL_NCOL];
     uint32_t col_level[NVMTL_NCOL], col_layer[NVMTL_NCOL];  } nvk_pass;
-typedef struct { uint32_t ncol, cfmts[NVMTL_NCOL], has_depth, dfmt, samples; } nvk_rtsig;
+typedef struct { uint32_t ncol, cfmts[NVMTL_NCOL], has_depth, dfmt, samples, dynr; } nvk_rtsig;
 int  nvmtl_vk_pipeline_create_rt(const void *vs, size_t vn, const void *fs, size_t fn, const nvk_rt *rt, const void *vin, uint32_t samples,
                                  const nvk_tess_desc *td, void *out);
 int  nvmtl_vk_cmd_begin_pass(nvk_cmdbuf *c, const nvk_pass *ps, nvk_pipeline *p);

@@ -362,6 +362,17 @@ static PFN_vkCmdSetDepthClipEnableEXT pvkCmdSetDepthClipEnableEXT;
 static PFN_vkCmdSetProvokingVertexModeEXT pvkCmdSetProvokingVertexModeEXT;
 static PFN_vkCmdBindVertexBuffers2 pvkCmdBindVertexBuffers2;
 static PFN_vkCreateRenderPass2 pvkCreateRenderPass2;
+/*
+ * v89: WindowServer's single-sample graphics pipelines are made for dynamic rendering and their passes begin with
+ * vkCmdBeginRendering: no VkRenderPass variant per load action, no VkFramebuffer per pass, and no pass through Mesa's
+ * render pass emulation (vk_render_pass.c), which ANV uses for vkCmdBeginRenderPass. The barriers and layout changes
+ * the render pass carried (external dependencies ALL_COMMANDS g_bar_w -> g_bar_rw, colour TRANSFER_SRC <->
+ * COLOR_ATTACHMENT, depth to DEPTH_STENCIL_ATTACHMENT) are recorded here as they were. Opt-in for the A/B test:
+ * /Library/GPUBundles/nvmtl-ws-dynrender, read when the device is made (pipelines of both kinds never mix in a pass).
+ */
+static int g_dynr;
+static PFN_vkCmdBeginRendering pvkCmdBeginRendering;
+static PFN_vkCmdEndRendering pvkCmdEndRendering;
 static uint32_t g_dsr_depth_modes, g_dsr_stencil_modes, g_dsr_indep, g_dsr_indep_none;
 static void *nvmtl_rp_shape_variant(nvk_pipeline *p, uint32_t load, uint32_t prm, uint32_t dmode, uint32_t smode);
 #define DECL(f) static PFN_##f p##f;
@@ -1187,6 +1198,7 @@ static int nvmtl_vk_initialize(void)
       // WindowServer gets no environment of ours: the flag file asks for compile statistics there (the pass shader lines)
       const int wsflag = getprogname() && !strcmp(getprogname(), "WindowServer") && access("/Library/GPUBundles/nvmtl-ws-pstat", F_OK) == 0;
       g_pstat = have[13] && ((e && *e == '1') || wsflag);
+      g_dynr = getprogname() && !strcmp(getprogname(), "WindowServer") && access("/Library/GPUBundles/nvmtl-ws-dynrender", F_OK) == 0;
       // v87: v86's boot had the flag file and logged nothing (the line below only spoke when on): say why, once
       if (wsflag || (e && *e == '1') || (getprogname() && !strcmp(getprogname(), "WindowServer")))
           syslog(LOG_ERR, "NullMoth: pstat: compile statistics %s (VK_KHR_pipeline_executable_properties %s, flag file %s, NVMTL_PSTAT %s)",
@@ -1207,6 +1219,8 @@ static int nvmtl_vk_initialize(void)
     VkPhysicalDeviceCooperativeMatrixFeaturesKHR cmf = { VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_COOPERATIVE_MATRIX_FEATURES_KHR };
     static VkPhysicalDeviceMutableDescriptorTypeFeaturesEXT mdf;
     if (g_mutable) { mdf = (VkPhysicalDeviceMutableDescriptorTypeFeaturesEXT){ VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MUTABLE_DESCRIPTOR_TYPE_FEATURES_EXT, v12.pNext, VK_TRUE }; v12.pNext = &mdf; }
+    static VkPhysicalDeviceDynamicRenderingFeatures drf;
+    if (g_dynr) { drf = (VkPhysicalDeviceDynamicRenderingFeatures){ VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DYNAMIC_RENDERING_FEATURES, v12.pNext, VK_TRUE }; v12.pNext = &drf; }
     static VkPhysicalDevicePipelineExecutablePropertiesFeaturesKHR pef;
     if (g_pstat) { pef = (VkPhysicalDevicePipelineExecutablePropertiesFeaturesKHR){ VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PIPELINE_EXECUTABLE_PROPERTIES_FEATURES_KHR, v12.pNext, VK_TRUE }; v12.pNext = &pef; }
     VkPhysicalDeviceDepthClipEnableFeaturesEXT clipf = {
@@ -1444,6 +1458,13 @@ static int nvmtl_vk_initialize(void)
     }
     pvkCmdBindVertexBuffers2 = (PFN_vkCmdBindVertexBuffers2)pvkGetDeviceProcAddr(g_dev, "vkCmdBindVertexBuffers2");
     pvkCreateRenderPass2 = (PFN_vkCreateRenderPass2)pvkGetDeviceProcAddr(g_dev, "vkCreateRenderPass2");
+    if (g_dynr) {
+        pvkCmdBeginRendering = (PFN_vkCmdBeginRendering)pvkGetDeviceProcAddr(g_dev, "vkCmdBeginRendering");
+        pvkCmdEndRendering = (PFN_vkCmdEndRendering)pvkGetDeviceProcAddr(g_dev, "vkCmdEndRendering");
+        if (!pvkCmdBeginRendering || !pvkCmdEndRendering) g_dynr = 0;
+        syslog(LOG_ERR, "NullMoth: v89 dynamic rendering %s", g_dynr ? "ON (nvmtl-ws-dynrender): single-sample passes begin with vkCmdBeginRendering"
+                                                                     : "requested but vkCmdBeginRendering is missing - render passes");
+    }
     pvkCreateBufferView = (PFN_vkCreateBufferView)pvkGetDeviceProcAddr(g_dev, "vkCreateBufferView");
     pvkDestroyBufferView = (PFN_vkDestroyBufferView)pvkGetDeviceProcAddr(g_dev, "vkDestroyBufferView");
     { VkPhysicalDeviceDepthStencilResolveProperties dsp = { VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DEPTH_STENCIL_RESOLVE_PROPERTIES };
@@ -4851,6 +4872,16 @@ static int nvmtl_vk_pipeline_create_impl_lifetime_body(const void *vs, size_t vn
         VK_TRUE, VK_TRUE, VK_COMPARE_OP_LESS, VK_FALSE, VK_FALSE, { 0 }, { 0 }, 0.0f, 1.0f };
     VkGraphicsPipelineCreateInfo gp = { VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO, NULL, 0, nstages, stages,
         &vi, &ia, td ? &tss : NULL, &vps, &rs, &ms, hasDepth ? &ds : NULL, &cb, &dsci, out->layout, out->rp, 0, VK_NULL_HANDLE, -1 };
+    VkFormat drfmt[NVMTL_NCOL];
+    VkPipelineRenderingCreateInfo dri = { VK_STRUCTURE_TYPE_PIPELINE_RENDERING_CREATE_INFO };
+    if (g_dynr && samples <= 1 && !td && rt->ncol <= NVMTL_NCOL) {
+        for (uint32_t i = 0; i < rt->ncol; i++) drfmt[i] = (VkFormat)rt->cfmt[i];
+        dri.colorAttachmentCount = rt->ncol; dri.pColorAttachmentFormats = rt->ncol ? drfmt : NULL;
+        dri.depthAttachmentFormat = hasDepth && rt->dfmt != VK_FORMAT_S8_UINT ? (VkFormat)rt->dfmt : VK_FORMAT_UNDEFINED;
+        dri.stencilAttachmentFormat = out->has_stencil ? (VkFormat)rt->dfmt : VK_FORMAT_UNDEFINED;
+        gp.pNext = &dri; gp.renderPass = VK_NULL_HANDLE;
+        out->dynr = 1;
+    }
     NVMTL_PIPELINE_STAGE(nvmtl_opaque_CreateGraphicsPipelines(g_dev, VK_NULL_HANDLE, 1, &gp, NULL, &out->pipe), "vkCreateGraphicsPipelines");
     if (tcm) pvkDestroyShaderModule(g_dev, tcm, NULL);
     if (tvm) pvkDestroyShaderModule(g_dev, tvm, NULL);
@@ -5429,6 +5460,85 @@ static void nvmtl_clear_colour(VkClearColorValue *cv, uint32_t fmt, const float 
 
 static void nvmtl_private_depth_layout(nvk_cmdbuf *, nvk_image *, VkImageLayout);
 static void nvmtl_bind_gfx(nvk_cmdbuf *c, void *pipe);   /* v76: below, with nvmtl_vk_cmd_bind_pipeline */
+/* The bench's pass timing (--passes): a timestamp before the pass, its size and format for the pass census */
+static uint64_t g_bpt_time;   /* defined with g_bp_time below */
+static void nvmtl_pt_pass_begin(nvk_cmdbuf *c, const nvk_pass *ps, const nvk_pipeline *p, uint32_t ncol, const uint32_t *cf)
+{
+    extern int nvmtl_pt_armed(void);
+    const uint64_t pt0 = mach_absolute_time();    // v88: the bench's own pass timing, apart from the pass begin
+    if (nvmtl_pt_armed() && c->pt_n < 128 && g_timestamp_bits) {
+        if (!c->pt_pool) { VkQueryPoolCreateInfo qi = { VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO, NULL, 0, VK_QUERY_TYPE_TIMESTAMP, 256, 0 };
+            VkQueryPool qp; if (pvkCreateQueryPool(g_dev, &qi, NULL, &qp) == VK_SUCCESS) { pvkCmdResetQueryPool(c->cb, qp, 0, 256); c->pt_pool = (void *)qp; } }
+        if (c->pt_pool) { pvkCmdWriteTimestamp(c->cb, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, (VkQueryPool)c->pt_pool, 2 * c->pt_n);
+            c->pt_w[c->pt_n] = ps->w; c->pt_h[c->pt_n] = ps->h; c->pt_f[c->pt_n] = ncol ? cf[0] : (p->has_depth ? 1000u + p->dfmt : 0u); c->pt_open = 1;
+            c->pt_t[c->pt_n] = (uint8_t)((ncol && ps->col[0]) ? ps->col[0]->tiling : 0);
+            memset(c->pt_fs[c->pt_n], 0, sizeof c->pt_fs[c->pt_n]); }
+    }
+    __atomic_add_fetch(&g_bpt_time, mach_absolute_time() - pt0, __ATOMIC_RELAXED);
+}
+
+/*
+ * v89: a single-sample pass begun with vkCmdBeginRendering. What the render pass did is recorded as it was: one barrier
+ * (all commands, g_bar_w -> g_bar_rw) that moves the colour attachments from TRANSFER_SRC (or UNDEFINED when the pass
+ * clears them) to COLOR_ATTACHMENT, and depth/stencil from DEPTH_STENCIL_ATTACHMENT (or UNDEFINED) to it; the same load
+ * and store actions and clear values. nvmtl_vk_cmd_end_render puts the colour attachments back in TRANSFER_SRC.
+ */
+static void nvmtl_dynr_begin(nvk_cmdbuf *c, const nvk_pass *ps, const nvk_pipeline *p, uint32_t ncol, const uint32_t *cf)
+{
+    const uint32_t nl = ps->layers > 1 ? ps->layers : 1u;
+    VkImageMemoryBarrier ib[NVMTL_NCOL + 1]; uint32_t nb = 0;
+    VkRenderingAttachmentInfo ca[NVMTL_NCOL]; memset(ca, 0, sizeof ca);
+    c->dr_n = 0;
+    for (uint32_t i = 0; i < ncol && i < NVMTL_NCOL; i++) {
+        ca[i].sType = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO;
+        if (!cf[i] || !ps->col[i] || !ps->colview[i]) continue;
+        nvk_image *img = ps->col[i];
+        const int ld = (ps->load & NVMTL_LOAD_COLOUR(i)) != 0;
+        const int vol = img->mtl_type == 7;   /* a slice of a 3D texture: its range is layer 0 of 1 */
+        const VkImageSubresourceRange r = { VK_IMAGE_ASPECT_COLOR_BIT, ps->col_level[i], 1, vol ? 0u : ps->col_layer[i], vol ? 1u : nl };
+        ib[nb++] = (VkImageMemoryBarrier){ VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER, NULL, g_bar_w, g_bar_rw,
+            ld ? VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL : VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
+            VK_QUEUE_FAMILY_IGNORED, VK_QUEUE_FAMILY_IGNORED, (VkImage)img->img, r };
+        c->dr_img[c->dr_n] = img->img; c->dr_lvl[c->dr_n] = r.baseMipLevel; c->dr_lay[c->dr_n] = r.baseArrayLayer;
+        c->dr_cnt[c->dr_n] = r.layerCount; c->dr_n++;
+        ca[i].imageView = (VkImageView)ps->colview[i];
+        ca[i].imageLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
+        ca[i].loadOp = ld ? VK_ATTACHMENT_LOAD_OP_LOAD : VK_ATTACHMENT_LOAD_OP_CLEAR;
+        ca[i].storeOp = VK_ATTACHMENT_STORE_OP_STORE;
+        nvmtl_clear_colour(&ca[i].clearValue.color, cf[i], ps->clear[i]);
+    }
+    VkRenderingAttachmentInfo da = { VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO }, sa = da;
+    const int hasD = p->has_depth && p->dfmt != VK_FORMAT_S8_UINT, hasS = p->has_depth && p->has_stencil;
+    if (p->has_depth) {
+        const int dl = (ps->load & NVMTL_LOAD_DEPTH) != 0, sl = p->has_stencil ? (ps->load & NVMTL_LOAD_STENCIL) != 0 : dl;
+        if (ps->ds) {
+            nvk_image *d = ps->ds;
+            VkImageAspectFlags all = nvmtl_copy_aspect(d);
+            if (d->fmt == VK_FORMAT_D16_UNORM_S8_UINT || d->fmt == VK_FORMAT_D24_UNORM_S8_UINT || d->fmt == VK_FORMAT_D32_SFLOAT_S8_UINT)
+                all |= VK_IMAGE_ASPECT_STENCIL_BIT;
+            const VkImageSubresourceRange r = { all, ps->ds_level, 1, ps->ds_layer, nl };
+            ib[nb++] = (VkImageMemoryBarrier){ VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER, NULL, g_bar_w, g_bar_rw,
+                (dl || sl) ? VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL : VK_IMAGE_LAYOUT_UNDEFINED,
+                VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL, VK_QUEUE_FAMILY_IGNORED, VK_QUEUE_FAMILY_IGNORED, (VkImage)d->img, r };
+        }
+        da.imageView = sa.imageView = (VkImageView)ps->dsview;
+        da.imageLayout = sa.imageLayout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL;
+        da.loadOp = dl ? VK_ATTACHMENT_LOAD_OP_LOAD : VK_ATTACHMENT_LOAD_OP_CLEAR; da.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
+        sa.loadOp = sl ? VK_ATTACHMENT_LOAD_OP_LOAD : VK_ATTACHMENT_LOAD_OP_CLEAR; sa.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
+        da.clearValue.depthStencil.depth = sa.clearValue.depthStencil.depth = ps->clear_depth;
+        da.clearValue.depthStencil.stencil = sa.clearValue.depthStencil.stencil = ps->clear_stencil;
+    }
+    const VkMemoryBarrier mb = { VK_STRUCTURE_TYPE_MEMORY_BARRIER, NULL, g_bar_w, g_bar_rw };
+    pvkCmdPipelineBarrier(c->cb, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, 0, 1, &mb, 0, NULL, nb, nb ? ib : NULL);
+    nvmtl_pt_pass_begin(c, ps, p, ncol, cf);
+    const VkRenderingInfo ri = { VK_STRUCTURE_TYPE_RENDERING_INFO, NULL, 0, { { 0, 0 }, { ps->w, ps->h } }, nl, 0,
+        ncol, ncol ? ca : NULL, hasD ? &da : NULL, hasS ? &sa : NULL };
+    const uint64_t rb0 = mach_absolute_time();
+    pvkCmdBeginRendering(c->cb, &ri);
+    __atomic_add_fetch(&g_rpb_time, mach_absolute_time() - rb0, __ATOMIC_RELAXED);
+    c->dr_on = 1;
+}
+
 /* v87: the whole plugin-side pass begin (checks, clears, barriers, variant, framebuffer, Mesa's begin), for the census */
 static uint64_t g_bp_time, g_bpt_time;
 uint64_t nvmtl_vk_bp_time_take(void) { return __atomic_exchange_n(&g_bp_time, 0, __ATOMIC_RELAXED); }
@@ -5571,6 +5681,11 @@ static int nvmtl_vk_cmd_begin_pass_body(nvk_cmdbuf *c, const nvk_pass *ps, nvk_p
         views[nviews++] = (VkImageView)ps->resview[i]; ps->res[i]->layout = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;
     }
     if (dres) { views[nviews++] = (VkImageView)ps->dresview; if (ps->dres) ps->dres->layout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL; }
+    if (p->dynr) {
+        (void)was; (void)rpShape;
+        c->sample_pattern = pattern;
+        nvmtl_dynr_begin(c, ps, p, ncol, cf);
+    } else {
     VkFramebufferCreateInfo fci = { VK_STRUCTURE_TYPE_FRAMEBUFFER_CREATE_INFO, NULL, 0, rpShape ? (VkRenderPass)rpShape : p->rp,
         nviews, views, ps->w, ps->h, ps->layers > 1 ? ps->layers : 1 };
     VkFramebuffer fb = VK_NULL_HANDLE;
@@ -5611,20 +5726,11 @@ static int nvmtl_vk_cmd_begin_pass_body(nvk_cmdbuf *c, const nvk_pass *ps, nvk_p
         rbi.pNext = &location_begin;
         pvkCmdSetSampleLocationsEXT(c->cb, &locations);
     }
-    { extern int nvmtl_pt_armed(void);
-      const uint64_t pt0 = mach_absolute_time();    // v88: the bench's own pass timing, apart from the pass begin
-      if (nvmtl_pt_armed() && c->pt_n < 128 && g_timestamp_bits) {
-          if (!c->pt_pool) { VkQueryPoolCreateInfo qi = { VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO, NULL, 0, VK_QUERY_TYPE_TIMESTAMP, 256, 0 };
-              VkQueryPool qp; if (pvkCreateQueryPool(g_dev, &qi, NULL, &qp) == VK_SUCCESS) { pvkCmdResetQueryPool(c->cb, qp, 0, 256); c->pt_pool = (void *)qp; } }
-          if (c->pt_pool) { pvkCmdWriteTimestamp(c->cb, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, (VkQueryPool)c->pt_pool, 2 * c->pt_n);
-              c->pt_w[c->pt_n] = ps->w; c->pt_h[c->pt_n] = ps->h; c->pt_f[c->pt_n] = ncol ? cf[0] : (p->has_depth ? 1000u + p->dfmt : 0u); c->pt_open = 1;
-              c->pt_t[c->pt_n] = (uint8_t)((ncol && ps->col[0]) ? ps->col[0]->tiling : 0);
-              memset(c->pt_fs[c->pt_n], 0, sizeof c->pt_fs[c->pt_n]); }
-      }
-      __atomic_add_fetch(&g_bpt_time, mach_absolute_time() - pt0, __ATOMIC_RELAXED); }
+    nvmtl_pt_pass_begin(c, ps, p, ncol, cf);
     { const uint64_t rb0 = mach_absolute_time();
       pvkCmdBeginRenderPass(c->cb, &rbi, VK_SUBPASS_CONTENTS_INLINE);
       __atomic_add_fetch(&g_rpb_time, mach_absolute_time() - rb0, __ATOMIC_RELAXED); }
+    }
     c->in_rp = 1;
     if (p->pipe) nvmtl_bind_gfx(c, p->pipe);
     VkViewport vp = { 0, (float)ps->h, (float)ps->w, -(float)ps->h, 0, 1 }; VkRect2D sc = { { 0, 0 }, { ps->w, ps->h } };
@@ -5701,6 +5807,7 @@ void nvmtl_vk_pipeline_sig(const nvk_pipeline *p, nvk_rtsig *out)
     out->ncol = nvmtl_rt_shape(p, out->cfmts, &rmask);
     while (out->ncol && !out->cfmts[out->ncol - 1]) out->ncol--;
     out->has_depth = p->has_depth ? 1u : 0u; out->dfmt = p->has_depth ? p->dfmt : 0u; out->samples = p->samples > 1 ? p->samples : 1u;
+    out->dynr = p->dynr;   /* v89: a render pass pipeline cannot draw in a dynamic rendering pass, nor the other way */
 }
 int nvmtl_vk_pipeline_compatible(const nvk_rtsig *sig, const nvk_pipeline *p)
 { nvk_rtsig s; nvmtl_vk_pipeline_sig(p, &s); return !memcmp(&s, sig, sizeof s); }
@@ -6209,7 +6316,21 @@ int nvmtl_pt_armed(void)
 }
 void nvmtl_vk_cmd_end_render(nvk_cmdbuf *c) {
     { const uint64_t re0 = mach_absolute_time();
-      pvkCmdEndRenderPass(c->cb);
+      if (c->dr_on) {
+          /* v89: the render pass's end, as it was: colour back to TRANSFER_SRC, all commands g_bar_w -> g_bar_rw */
+          VkImageMemoryBarrier ib[NVMTL_NCOL];
+          pvkCmdEndRendering(c->cb);
+          for (unsigned i = 0; i < c->dr_n && i < NVMTL_NCOL; i++)
+              ib[i] = (VkImageMemoryBarrier){ VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER, NULL, g_bar_w, g_bar_rw,
+                  VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, VK_QUEUE_FAMILY_IGNORED,
+                  VK_QUEUE_FAMILY_IGNORED, (VkImage)c->dr_img[i], { VK_IMAGE_ASPECT_COLOR_BIT, c->dr_lvl[i], 1, c->dr_lay[i], c->dr_cnt[i] } };
+          const VkMemoryBarrier mb = { VK_STRUCTURE_TYPE_MEMORY_BARRIER, NULL, g_bar_w, g_bar_rw };
+          pvkCmdPipelineBarrier(c->cb, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, 0, 1, &mb, 0, NULL,
+                                c->dr_n, c->dr_n ? ib : NULL);
+          c->dr_on = 0; c->dr_n = 0;
+      } else {
+          pvkCmdEndRenderPass(c->cb);
+      }
       __atomic_add_fetch(&g_rpe_time, mach_absolute_time() - re0, __ATOMIC_RELAXED); }
     c->in_rp = 0;
     nvmtl_order_barrier(c);   /* v61_2: the pass's colour writes land before a following compute pass or copy reads them */
