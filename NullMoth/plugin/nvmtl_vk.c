@@ -372,6 +372,7 @@ static PFN_vkCreateRenderPass2 pvkCreateRenderPass2;
  * off, read when the device is made (pipelines of both kinds never mix in a pass).
  */
 static int g_dynr;
+static int g_cmpctl;   /* v96: VK_EXT_image_compression_control enabled (the compression census) */
 static PFN_vkCmdBeginRendering pvkCmdBeginRendering;
 static PFN_vkCmdEndRendering pvkCmdEndRendering;
 static uint32_t g_dsr_depth_modes, g_dsr_stencil_modes, g_dsr_indep, g_dsr_indep_none;
@@ -1158,21 +1159,21 @@ static int nvmtl_vk_initialize(void)
     float prio = 1.0f;
     VkDeviceQueueCreateInfo qci = { VK_STRUCTURE_TYPE_DEVICE_QUEUE_CREATE_INFO, NULL, 0, g_qfam, 1, &prio };
 
-    static const char *kWant[16] = { "VK_EXT_extended_dynamic_state3", "VK_EXT_depth_clip_enable", "VK_EXT_memory_budget",
+    static const char *kWant[17] = { "VK_EXT_extended_dynamic_state3", "VK_EXT_depth_clip_enable", "VK_EXT_memory_budget",
                                     "VK_KHR_acceleration_structure", "VK_KHR_ray_query", "VK_KHR_deferred_host_operations",
                                     "VK_EXT_external_memory_host",
                                     "VK_EXT_image_drm_format_modifier",
                                     "VK_KHR_external_memory_fd",
                                     "VK_EXT_mutable_descriptor_type", "VK_KHR_cooperative_matrix", "VK_EXT_calibrated_timestamps", "VK_EXT_sample_locations", "VK_KHR_pipeline_executable_properties", "VK_EXT_provoking_vertex",
-                                    "VK_KHR_global_priority" };
-    const char *exts[16]; uint32_t next = 0; int have[16] = {0};
+                                    "VK_KHR_global_priority", "VK_EXT_image_compression_control" };
+    const char *exts[17]; uint32_t next = 0; int have[17] = {0};
     uint32_t na = 0;
     if (pvkEnumerateDeviceExtensionProperties &&
         pvkEnumerateDeviceExtensionProperties(g_pdev, NULL, &na, NULL) == VK_SUCCESS && na) {
         VkExtensionProperties *props = calloc(na, sizeof *props);
         if (props && pvkEnumerateDeviceExtensionProperties(g_pdev, NULL, &na, props) == VK_SUCCESS)
             for (uint32_t i = 0; i < na; i++)
-                for (int w = 0; w < 16; w++)
+                for (int w = 0; w < 17; w++)
                     if (!have[w] && !strcmp(props[i].extensionName, kWant[w])) { have[w] = 1; exts[next++] = kWant[w]; }
         free(props);
     }
@@ -1195,6 +1196,7 @@ static int nvmtl_vk_initialize(void)
     }
     g_linmod = have[7];
     g_extfd = have[8];
+    g_cmpctl = have[16];   /* v96: the compression census asks ANV per image */
     { const char *e = getenv("NVMTL_PSTAT");
       // WindowServer gets no environment of ours: the flag file asks for compile statistics there (the pass shader lines)
       const int wsflag = getprogname() && !strcmp(getprogname(), "WindowServer") && access("/Library/GPUBundles/nvmtl-ws-pstat", F_OK) == 0;
@@ -5518,6 +5520,74 @@ static void nvmtl_pt_pass_begin(nvk_cmdbuf *c, const nvk_pass *ps, const nvk_pip
  * already left in TRANSFER_SRC (every pass ends there) moves from TRANSFER_SRC: the clear discards its contents all the
  * same, and its CCS is valid. nvmtl-ws-clearkeep (live, WindowServer) turns this on; counted either way.
  */
+/*
+ * v96 census for the native path (option B) and web Claude's questions:
+ *  - compression: each render target, the first time it is drawn into, is asked through VK_EXT_image_compression_control
+ *    whether ANV compresses it (CCS), by kind - the screen's Tile4 surfaces, full-screen offscreen images (v95: the
+ *    2881x1921 / 2880x1920 a98df026 passes at 1.1-1.2 ms each) and smaller ones; new targets per window show churn
+ *  - cores: CPUID leaf 0x1A (core type: 0x40 Core = P, 0x20 Atom = E or LP-E) and the x2APIC ID of the thread that
+ *    commits WindowServer's command buffers and of the one that calls vkQueueSubmit
+ */
+static uint64_t g_cmp[3][2], g_cmp_new;   /* [screen, full-screen offscreen, smaller][seen, compressed] */
+static void nvmtl_cmp_census(const nvk_image *img)
+{
+    if (!img || __atomic_exchange_n((uint32_t *)&img->cmp_seen, 1, __ATOMIC_RELAXED)) return;
+    static PFN_vkGetImageSubresourceLayout2 gisl2; static int tried;
+    if (!tried) { tried = 1;
+        gisl2 = (PFN_vkGetImageSubresourceLayout2)pvkGetDeviceProcAddr(g_dev, "vkGetImageSubresourceLayout2");
+        if (!gisl2) gisl2 = (PFN_vkGetImageSubresourceLayout2)pvkGetDeviceProcAddr(g_dev, "vkGetImageSubresourceLayout2EXT"); }
+    int comp = -1;
+    if (gisl2 && g_cmpctl && img->img) {
+        VkImageCompressionPropertiesEXT cp = { VK_STRUCTURE_TYPE_IMAGE_COMPRESSION_PROPERTIES_EXT };
+        VkSubresourceLayout2 sl = { VK_STRUCTURE_TYPE_SUBRESOURCE_LAYOUT_2, &cp };
+        const VkImageSubresource2 is = { VK_STRUCTURE_TYPE_IMAGE_SUBRESOURCE_2, NULL, { VK_IMAGE_ASPECT_COLOR_BIT, 0, 0 } };
+        gisl2(g_dev, (VkImage)img->img, &is, &sl);
+        comp = !(cp.imageCompressionFlags & VK_IMAGE_COMPRESSION_DISABLED_EXT);
+    }
+    const int k = img->tiling == 2 ? 0 : (uint64_t)img->w * img->h >= 2880ull * 1920 * 8 / 10 ? 1 : 2;
+    __atomic_add_fetch(&g_cmp[k][0], 1, __ATOMIC_RELAXED);
+    if (comp > 0) __atomic_add_fetch(&g_cmp[k][1], 1, __ATOMIC_RELAXED);
+    __atomic_add_fetch(&g_cmp_new, 1, __ATOMIC_RELAXED);
+    static _Atomic unsigned said;
+    if (k < 2 && atomic_fetch_add(&said, 1) < 24)
+        syslog(LOG_ERR, "NullMoth: v96 render target %ux%u %s: format %u, usage 0x%x, flags 0x%x%s, %u mip(s), %u sample(s), "
+               "compressed %s", img->w, img->h, k ? "offscreen" : "screen Tile4", img->fmt, img->usage, img->vkflags,
+               (img->vkflags & VK_IMAGE_CREATE_MUTABLE_FORMAT_BIT) ? " (mutable format)" : "", img->mips, img->samples,
+               comp < 0 ? "unknown" : comp ? "YES" : "no");
+}
+void nvmtl_vk_cmp_take(char *out, size_t n)
+{
+    uint64_t c[3][2], nw = __atomic_exchange_n(&g_cmp_new, 0, __ATOMIC_RELAXED);
+    for (int k = 0; k < 3; k++) for (int j = 0; j < 2; j++) c[k][j] = __atomic_exchange_n(&g_cmp[k][j], 0, __ATOMIC_RELAXED);
+    snprintf(out, n, "new render targets %llu; compressed: screen Tile4 %llu of %llu, full-screen offscreen %llu of %llu, smaller %llu of %llu%s",
+             (unsigned long long)nw, (unsigned long long)c[0][1], (unsigned long long)c[0][0], (unsigned long long)c[1][1],
+             (unsigned long long)c[1][0], (unsigned long long)c[2][1], (unsigned long long)c[2][0], g_cmpctl ? "" : " (no compression query)");
+}
+static uint64_t g_core_n[2][3]; static uint32_t g_core_apic[2][128];
+void nvmtl_core_note(int site)
+{
+    if (site < 0 || site > 1) return;
+    uint32_t a, b, c, d;
+    __asm__ volatile("cpuid" : "=a"(a), "=b"(b), "=c"(c), "=d"(d) : "a"(0x1Au), "c"(0u));
+    const uint32_t t = a >> 24; const int k = t == 0x40 ? 0 : t == 0x20 ? 1 : 2;
+    __asm__ volatile("cpuid" : "=a"(a), "=b"(b), "=c"(c), "=d"(d) : "a"(0x0Bu), "c"(0u));
+    __atomic_add_fetch(&g_core_n[site][k], 1, __ATOMIC_RELAXED);
+    if (d < 128) __atomic_add_fetch(&g_core_apic[site][d], 1, __ATOMIC_RELAXED);
+}
+void nvmtl_core_take(char *out, size_t n)
+{
+    int len = 0;
+    static const char *const kSite[2] = { "commit", "submit" };
+    for (int s = 0; s < 2 && len >= 0 && (size_t)len < n; s++) {
+        uint64_t k[3]; for (int j = 0; j < 3; j++) k[j] = __atomic_exchange_n(&g_core_n[s][j], 0, __ATOMIC_RELAXED);
+        len += snprintf(out + len, n - (size_t)len, "%s%s on P %llu, E %llu, other %llu; APIC ids", s ? "; " : "", kSite[s],
+                        (unsigned long long)k[0], (unsigned long long)k[1], (unsigned long long)k[2]);
+        for (int id = 0; id < 128 && len >= 0 && (size_t)len < n; id++) {
+            const uint32_t v = __atomic_exchange_n(&g_core_apic[s][id], 0, __ATOMIC_RELAXED);
+            if (v) len += snprintf(out + len, n - (size_t)len, " %d:%u", id, v);
+        }
+    }
+}
 static uint64_t g_clr_undef, g_clr_kept;
 void nvmtl_vk_clear_take(uint64_t out[2]) { out[0] = __atomic_exchange_n(&g_clr_undef, 0, __ATOMIC_RELAXED);
                                            out[1] = __atomic_exchange_n(&g_clr_kept, 0, __ATOMIC_RELAXED); }
@@ -5527,7 +5597,8 @@ static int nvmtl_clearkeep_on(void)
     const uint64_t now = clock_gettime_nsec_np(CLOCK_MONOTONIC_RAW);
     if (on < 0 || now >= next) {
         next = now + 1000000000ull;
-        const int v = nvmtl_vk_windowserver_serial() && access("/Library/GPUBundles/nvmtl-ws-clearkeep", F_OK) == 0;
+        /* v96: on by default (v95's A/B: no artifacts); /Library/GPUBundles/nvmtl-ws-no-clearkeep turns it off */
+        const int v = nvmtl_vk_windowserver_serial() && access("/Library/GPUBundles/nvmtl-ws-no-clearkeep", F_OK) != 0;
         if (v != on && nvmtl_vk_windowserver_serial())
             syslog(LOG_ERR, "NullMoth: v95 clear passes from TRANSFER_SRC (no CCS ambiguate) %s", v ? "ON" : "OFF");
         on = v;
@@ -5716,6 +5787,7 @@ static int nvmtl_vk_cmd_begin_pass_body(nvk_cmdbuf *c, const nvk_pass *ps, nvk_p
         nvmtl_private_depth_layout(c, ps->ds, VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL);
     VkImageView views[2 * NVMTL_NCOL + 2]; uint32_t nviews = 0, was = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL; int first = 1;
     uint32_t wasl[NVMTL_NCOL];   /* v95: each colour attachment's layout before this pass */
+    for (uint32_t i = 0; i < ncol && i < NVMTL_NCOL; i++) if (cf[i] && ps->col[i]) nvmtl_cmp_census(ps->col[i]);
     for (uint32_t i = 0; i < NVMTL_NCOL; i++) wasl[i] = (i < ncol && cf[i] && ps->col[i]) ? ps->col[i]->layout : VK_IMAGE_LAYOUT_UNDEFINED;
     uint32_t prm = 0;
     for (uint32_t i = 0; p->samples > 1 && i < ncol; i++) if (cf[i] && (rmask & (1u << i)) && ps->res[i] && ps->resview[i]) prm |= 1u << i;
@@ -6651,6 +6723,7 @@ int nvmtl_vk_submit_begin_at(nvk_cmdbuf *c, nvmtl_inflight *f, const char *who)
     c->timing.host_locked_ns = clock_gettime_nsec_np(CLOCK_UPTIME_RAW);
     result = g_state == 1 ? pvkQueueSubmit(g_queue, 1, &si, fence) : VK_ERROR_DEVICE_LOST;
     c->timing.host_submitted_ns = clock_gettime_nsec_np(CLOCK_UPTIME_RAW);
+    if (nvmtl_vk_windowserver_serial()) nvmtl_core_note(1);   /* v96: which core submitted */
     nvmtl_desktop_trace("queue-submit-end",who,result);
     pthread_mutex_unlock(&nvmtl_submit_mutex);
     if (nvmtl_submit_trace(f->diagnostic_id))

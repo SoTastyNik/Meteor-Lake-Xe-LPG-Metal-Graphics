@@ -5176,6 +5176,8 @@ void nvmtl_ws_note_present(void);
 - (BOOL)commitAndWaitUntilSubmitted {
     static int ws = -1;
     if (ws < 0) ws = (getprogname() && !strcmp(getprogname(), "WindowServer")) ? 1 : 0;
+    extern void nvmtl_core_note(int site);
+    if (ws) nvmtl_core_note(0);   // v96: which core commits WindowServer's frames
     [self commit];
     if (ws) nvmtl_ws_note_present();
     if (ws && nvmtl_vk_windowserver_serial() && nvmtl_ws_nowait() && nvmtl_flips_ordered()) return self.status != MTLCommandBufferStatusError;

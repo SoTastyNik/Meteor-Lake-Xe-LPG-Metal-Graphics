@@ -776,6 +776,11 @@ static void nvmtl_ws_timing_census(NVMTLCommandBuffer *cb, double deviceStart, d
             uint64_t cl[2]; nvmtl_vk_clear_take(cl);
             syslog(LOG_ERR, "NullMoth: frame timing v95 clear passes over %llu: from UNDEFINED (CCS ambiguate) %.1f, from TRANSFER_SRC %.1f per buffer",
                    gWsEncN, (double)cl[0] / gWsEncN, (double)cl[1] / gWsEncN);
+            extern void nvmtl_vk_cmp_take(char *out, size_t n); extern void nvmtl_core_take(char *out, size_t n);
+            char cb2[320], co[900];
+            nvmtl_vk_cmp_take(cb2, sizeof cb2); nvmtl_core_take(co, sizeof co);
+            syslog(LOG_ERR, "NullMoth: frame timing v96 compression over %llu: %s", gWsEncN, cb2);
+            syslog(LOG_ERR, "NullMoth: frame timing v96 cores over %llu: %s", gWsEncN, co);
         }
         nvmtl_vk_mesa_census();
         memset(gWsPathSum, 0, sizeof gWsPathSum); memset(gWsPathMax, 0, sizeof gWsPathMax); gWsPathN = 0; gWsQueueOwn = 0;

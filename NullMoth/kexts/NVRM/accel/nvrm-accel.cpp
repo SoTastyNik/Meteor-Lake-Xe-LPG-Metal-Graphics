@@ -1795,6 +1795,30 @@ SYSCTL_PROC(_debug, OID_AUTO, nmx_rapl_cores, CTLTYPE_QUAD | CTLFLAG_RD | CTLFLA
             "RAPL CPU cores (PP0) energy counter (32-bit, wraps)");
 SYSCTL_PROC(_debug, OID_AUTO, nmx_rapl_gt, CTLTYPE_QUAD | CTLFLAG_RD | CTLFLAG_LOCKED, nullptr, 0x641, nmxRaplSysctl, "Q",
             "RAPL graphics (PP1) energy counter (32-bit, wraps)");
+/*
+ * v96: package C-state residency counters (they count at the TSC rate), for gfx-bench.sh's energy audit: how much of
+ * idle and load the package spends in PC2, PC6, PC8, PC9 and PC10. Only the counters every client mobile part since
+ * Haswell-ULT has (an rdmsr of an absent MSR would fault the kernel): no PC3 or PC7.
+ */
+static int nmxTscSysctl SYSCTL_HANDLER_ARGS
+{
+    uint32_t lo, hi;
+    __asm__ volatile("rdtsc" : "=a"(lo), "=d"(hi));
+    SInt64 v = (SInt64)(((uint64_t)hi << 32) | lo);
+    return sysctl_handle_quad(oidp, &v, 0, req);
+}
+SYSCTL_PROC(_debug, OID_AUTO, nmx_tsc, CTLTYPE_QUAD | CTLFLAG_RD | CTLFLAG_LOCKED, nullptr, 0, nmxTscSysctl, "Q",
+            "time stamp counter (the C-state residency counters' clock)");
+SYSCTL_PROC(_debug, OID_AUTO, nmx_pc2, CTLTYPE_QUAD | CTLFLAG_RD | CTLFLAG_LOCKED, nullptr, 0x60D, nmxRaplSysctl, "Q",
+            "package C2 residency (TSC ticks)");
+SYSCTL_PROC(_debug, OID_AUTO, nmx_pc6, CTLTYPE_QUAD | CTLFLAG_RD | CTLFLAG_LOCKED, nullptr, 0x3F9, nmxRaplSysctl, "Q",
+            "package C6 residency (TSC ticks)");
+SYSCTL_PROC(_debug, OID_AUTO, nmx_pc8, CTLTYPE_QUAD | CTLFLAG_RD | CTLFLAG_LOCKED, nullptr, 0x630, nmxRaplSysctl, "Q",
+            "package C8 residency (TSC ticks)");
+SYSCTL_PROC(_debug, OID_AUTO, nmx_pc9, CTLTYPE_QUAD | CTLFLAG_RD | CTLFLAG_LOCKED, nullptr, 0x631, nmxRaplSysctl, "Q",
+            "package C9 residency (TSC ticks)");
+SYSCTL_PROC(_debug, OID_AUTO, nmx_pc10, CTLTYPE_QUAD | CTLFLAG_RD | CTLFLAG_LOCKED, nullptr, 0x632, nmxRaplSysctl, "Q",
+            "package C10 residency (TSC ticks)");
 SYSCTL_INT(_debug, OID_AUTO, nmxfb_ordered_copy, CTLFLAG_RW | CTLFLAG_LOCKED, &gNmxOrderedCopy, 0,
            "MateBook panel: 1 = a presented surface is flipped or copied on a thread call once its pixels are in place "
            "(the transaction completes then), 0 = copied at once, a late frame by the front timer");
@@ -1848,6 +1872,8 @@ static void nmxInstallVmSysctls(void)
     sysctl_register_oid(&sysctl__debug_nmxfb_scanout_ids);
     sysctl_register_oid(&sysctl__debug_nmx_rapl_unit); sysctl_register_oid(&sysctl__debug_nmx_rapl_pkg);
     sysctl_register_oid(&sysctl__debug_nmx_rapl_cores); sysctl_register_oid(&sysctl__debug_nmx_rapl_gt);
+    sysctl_register_oid(&sysctl__debug_nmx_tsc); sysctl_register_oid(&sysctl__debug_nmx_pc2); sysctl_register_oid(&sysctl__debug_nmx_pc6);
+    sysctl_register_oid(&sysctl__debug_nmx_pc8); sysctl_register_oid(&sysctl__debug_nmx_pc9); sysctl_register_oid(&sysctl__debug_nmx_pc10);
 #else
     sysctl_register_oid(&sysctl__debug_nvaccel_headless);
 #endif
