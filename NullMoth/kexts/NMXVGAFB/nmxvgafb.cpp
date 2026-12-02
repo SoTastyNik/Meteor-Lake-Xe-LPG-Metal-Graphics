@@ -228,6 +228,11 @@ private:
     void setTiming();                     // the active mode's (fWidth x fHeight) into the fields above
     void publishTiming();                 // NVRMTiming, the record NMXAGDC's link-config answers read
     IODisplayModeID fActID = 1, fAdvID = 1, fNextID = 2;
+    // v94: the MateBook panel's second mode, the same size at half the refresh: the panel keeps scanning at 120 Hz,
+    // WindowServer's VBL comes every second vblank (each frame shown twice), so it composites a steady 60 frames/s
+    static constexpr IODisplayModeID kHalfID = 0x60;
+    bool fHalf = false;
+    bool halfModes() const;
     uint32_t fAdvW = 0, fAdvH = 0;
     thread_call_t fHotplug = nullptr;
     static void displayEvent(void *p0);   // from the virtio interrupt: the host resized its window
@@ -346,9 +351,14 @@ public:
     const char *getPixelFormats() override { return IO32BitDirectPixels "\0"; }
     // Modes: the active one (fActID, fWidth x fHeight) and the advertised one (fAdvID, the host's latest size). They
     // differ between a host resize (displayEvent) and WindowServer's switch to the new mode (setDisplayMode).
-    IOItemCount getDisplayModeCount() override { return 1; }
-    IOReturn getDisplayModes(IODisplayModeID *modes) override { modes[0] = fAdvID; return kIOReturnSuccess; }
+    IOItemCount getDisplayModeCount() override { return halfModes() ? 2 : 1; }
+    IOReturn getDisplayModes(IODisplayModeID *modes) override {
+        modes[0] = fAdvID;
+        if (halfModes()) modes[1] = kHalfID;
+        return kIOReturnSuccess;
+    }
     bool modeSize(IODisplayModeID mode, uint32_t *w, uint32_t *h) const {
+        if (mode == kHalfID && halfModes()) { *w = fWidth; *h = fHeight; return true; }
         if (mode == fAdvID) { *w = fAdvW; *h = fAdvH; return true; }
         if (mode == fActID) { *w = fWidth; *h = fHeight; return true; }
         return false;
@@ -363,7 +373,7 @@ public:
         uint32_t mmW=0,mmH=0;
         if(latitudeEDIDGeometry(fEdid,fEdidLen,w,h,&mmW,&mmH)){info->imageWidth=mmW;info->imageHeight=mmH;}
 #endif
-        info->refreshRate = (IOFixed1616)(((uint64_t)t.mhz << 16) / 1000);
+        info->refreshRate = (IOFixed1616)(((uint64_t)(mode == kHalfID ? t.mhz / 2 : t.mhz) << 16) / 1000);
         info->flags = kDisplayModeValidFlag | kDisplayModeSafeFlag | (mode == fAdvID ? kDisplayModeDefaultFlag : 0);
         return kIOReturnSuccess;
     }
@@ -372,14 +382,15 @@ public:
         uint32_t w, h;
         if (!modeSize(mode, &w, &h) || depth != 0 || aperture != kIOFBSystemAperture || !pi) return kIOReturnUnsupportedMode;
         bzero(pi, sizeof(*pi));
-        pi->bytesPerRow = mode == fActID ? fRowBytes : pitchFor(w); pi->bitsPerPixel = 32; pi->pixelType = kIORGBDirectPixels;
+        pi->bytesPerRow = (mode == fActID || mode == kHalfID) ? fRowBytes : pitchFor(w); pi->bitsPerPixel = 32; pi->pixelType = kIORGBDirectPixels;
         pi->componentCount = 3; pi->bitsPerComponent = 8;
         pi->componentMasks[0] = 0x00FF0000; pi->componentMasks[1] = 0x0000FF00; pi->componentMasks[2] = 0x000000FF;
         strlcpy(pi->pixelFormat, IO32BitDirectPixels, sizeof(pi->pixelFormat));
         pi->activeWidth = w; pi->activeHeight = h;
         return kIOReturnSuccess;
     }
-    IOReturn getCurrentDisplayMode(IODisplayModeID *mode, IOIndex *depth) override { *mode = fActID; *depth = 0; return kIOReturnSuccess; }
+    IOReturn getCurrentDisplayMode(IODisplayModeID *mode, IOIndex *depth) override {
+        *mode = fHalf && halfModes() ? kHalfID : fActID; *depth = 0; return kIOReturnSuccess; }
     IOReturn getStartupDisplayMode(IODisplayModeID *mode, IOIndex *depth) override { return getCurrentDisplayMode(mode, depth); }
     IOReturn getTimingInfoForDisplayMode(IODisplayModeID mode, IOTimingInformation *info) override {
         uint32_t w, h;
@@ -388,7 +399,7 @@ public:
         bzero(info, sizeof(*info));
         info->appleTimingID = kIOTimingIDInvalid;
         IODetailedTimingInformationV2 &d = info->detailedInfo.v2;
-        d.pixelClock = d.minPixelClock = d.maxPixelClock = t.pclk;
+        d.pixelClock = d.minPixelClock = d.maxPixelClock = mode == kHalfID ? t.pclk / 2 : t.pclk;   // v94: 60 Hz
         d.horizontalActive = w; d.horizontalBlanking = t.ht - w;
         d.horizontalSyncOffset = t.hso; d.horizontalSyncPulseWidth = t.hsw;
         d.verticalActive = h; d.verticalBlanking = t.vt - h;
@@ -500,6 +511,10 @@ OSDefineMetaClassAndStructors(NMXVGAFB, IOFramebuffer)
  * make the latch that follows it, a refresh early (measured: 16% of 60 fps frames uneven with 1.5 ms).
  */
 static uint32_t gVblLeadUs = 0;
+/* v94: WindowServer's VBL every second vblank without the 60 Hz mode (the panel stays at 120 Hz), for a test */
+static int gVblHalf = 0;
+SYSCTL_INT(_debug, OID_AUTO, nmxfb_vbl_half, CTLFLAG_RW | CTLFLAG_LOCKED, &gVblHalf, 0,
+           "NMXVGAFB: 1 = WindowServer's VBL every second vblank (a steady half rate), as the 60 Hz mode does; 0 = every vblank");
 SYSCTL_UINT(_debug, OID_AUTO, nmxfb_vbl_lead_us, CTLFLAG_RW | CTLFLAG_LOCKED, &gVblLeadUs, 0,
             "NMXVGAFB: VBL this long (us) before the host's latch point (QEMU 0007 fenced flush answers); 0: on it, as on a real display");
 
@@ -588,7 +603,9 @@ void NMXVGAFB::vblTick(uint64_t at)
     uint64_t next = fVblNext ? fVblNext + p : at + p;
     if (next <= at) next += ((at - next) / p + 1) * p;
     fLastVbl = at;
-    if (fVbl.proc) fVbl.proc(fVbl.target, fVbl.ref);
+    // v94: at half rate WindowServer hears every second vblank
+    const bool half = fHalf || gVblHalf;
+    if (fVbl.proc && (!half || !(fVblTimerN & 1))) fVbl.proc(fVbl.target, fVbl.ref);
     uint64_t lateNs = 0; if (due && at > due) absolutetime_to_nanoseconds(at - due, &lateNs);
     trace('V', at, (uint32_t)(lateNs / 1000));       // arg: how late the timer fired, us
     fVblNext = next;
@@ -1731,7 +1748,8 @@ bool NMXVGAFB::start(IOService *provider)
     gLatInst = this;
     sysctl_register_oid(&sysctl__debug_nmxfb_vbl_sync);     sysctl_register_oid(&sysctl__debug_nmxfb_vbl_syncs);
     sysctl_register_oid(&sysctl__debug_nmxfb_vbl_ago_us);
-    if (!fVirtioOn) { sysctl_register_oid(&sysctl__debug_nmxfb_vbl_lead_us); sysctl_register_oid(&sysctl__debug_nmxfb_vbl_stepped); }
+    if (!fVirtioOn) { sysctl_register_oid(&sysctl__debug_nmxfb_vbl_lead_us); sysctl_register_oid(&sysctl__debug_nmxfb_vbl_stepped);
+                      sysctl_register_oid(&sysctl__debug_nmxfb_vbl_half); }
     sysctl_register_oid(&sysctl__debug_nmxfb_hwcursor);     sysctl_register_oid(&sysctl__debug_nmxfb_hwcursor_images);
     sysctl_register_oid(&sysctl__debug_nmxfb_hwcursor_refused);
     sysctl_register_oid(&sysctl__debug_nmxfb_tile4_test);
@@ -1755,7 +1773,8 @@ void NMXVGAFB::stop(IOService *provider)
     sysctl_unregister_oid(&sysctl__debug_nmxfb_tile4_test);
     sysctl_unregister_oid(&sysctl__debug_nmxfb_vbl_sync);   sysctl_unregister_oid(&sysctl__debug_nmxfb_vbl_syncs);
     sysctl_unregister_oid(&sysctl__debug_nmxfb_vbl_ago_us);
-    if (!fVirtioOn) { sysctl_unregister_oid(&sysctl__debug_nmxfb_vbl_lead_us); sysctl_unregister_oid(&sysctl__debug_nmxfb_vbl_stepped); }
+    if (!fVirtioOn) { sysctl_unregister_oid(&sysctl__debug_nmxfb_vbl_lead_us); sysctl_unregister_oid(&sysctl__debug_nmxfb_vbl_stepped);
+                      sysctl_unregister_oid(&sysctl__debug_nmxfb_vbl_half); }
     gLatInst = nullptr;
     latitudeFlipFini();
 #endif
@@ -2340,9 +2359,26 @@ void NMXVGAFB::wsaaKickFire(thread_call_param_t p0, thread_call_param_t)
     }
 }
 
+bool NMXVGAFB::halfModes() const
+{
+#ifdef LATITUDE_MTL_PANEL
+    return fPanelTiming && !fVirtioOn && fAdvW == fWidth && fAdvH == fHeight;
+#else
+    return false;
+#endif
+}
+
 IOReturn NMXVGAFB::setDisplayMode(IODisplayModeID mode, IOIndex depth)
 {
     if (depth != 0) return kIOReturnUnsupported;
+    if (halfModes() && (mode == kHalfID || mode == fActID || mode == fAdvID)) {
+        const bool half = mode == kHalfID;
+        if (half != fHalf) VFBLOG("Latitude: %s - the panel stays at %u.%03u Hz, WindowServer's VBL %s", half ? "60 Hz mode" : "120 Hz mode",
+                                  fRefreshMHz / 1000, fRefreshMHz % 1000, half ? "every second vblank" : "every vblank");
+        fHalf = half;
+        setProperty("LatitudeHalfRefresh", half ? kOSBooleanTrue : kOSBooleanFalse);
+        if (mode != fAdvID || mode == fActID || half) return kIOReturnSuccess;
+    }
     if (mode == fActID) return kIOReturnSuccess;
     if (mode != fAdvID) return kIOReturnUnsupported;
     return switchMode() ? kIOReturnSuccess : kIOReturnNoMemory;
