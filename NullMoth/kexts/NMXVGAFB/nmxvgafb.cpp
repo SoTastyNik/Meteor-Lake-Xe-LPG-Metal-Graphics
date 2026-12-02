@@ -792,19 +792,33 @@ bool NMXVGAFB::adoptLatitudePanel(IOPCIDevice *pci)
         if ((ht&0xffff)+1 != fWidth || (vt&0xffff)+1 != fHeight ||
             htotal<=fWidth || vtotal<=fHeight || hstart<fWidth || hend<=hstart || hend>htotal ||
             vstart<fHeight || vend<=vstart || vend>vtotal) continue;
-        uint32_t frame0=rd(0x70040+step); uint64_t t0=mach_absolute_time(); IOSleep(250);
-        uint32_t frames=rd(0x70040+step)-frame0; uint64_t ns=0;
-        absolutetime_to_nanoseconds(mach_absolute_time()-t0,&ns);
+        /*
+         * v95: the rate is timed between two steps of the frame counter. Read at arbitrary points around a 250 ms sleep
+         * (whose wake-up runs late by up to a ms) it came out 119.47..119.99 Hz from one boot to the next, and macOS
+         * listed the mode as 119 Hz. The advertised rate is the nominal one (the nearest whole Hz within 1%); the VBL
+         * timer keeps the measured period (and VBL sync follows the pipe anyway).
+         */
+        auto edge=[&](uint32_t *frame)->uint64_t{
+            const uint32_t f=rd(0x70040+step); uint64_t dl; nanoseconds_to_absolutetime(25000000ull,&dl); dl+=mach_absolute_time();
+            uint32_t g; while((g=rd(0x70040+step))==f && mach_absolute_time()<dl) {}
+            *frame=g; return g!=f?mach_absolute_time():0; };
+        uint32_t frame0=0,frame1=0; const uint64_t t0=edge(&frame0); IOSleep(250); const uint64_t t1=edge(&frame1);
+        uint32_t frames=frame1-frame0; uint64_t ns=0;
+        if (t0 && t1>t0) absolutetime_to_nanoseconds(t1-t0,&ns);
         if (!ns || frames<5 || frames>100) { VFBLOG("Latitude: panel frame counter did not advance plausibly"); continue; }
         uint64_t mhz=(uint64_t)frames*1000000000000ull/ns;
         if (mhz<30000 || mhz>240000) continue;
+        const uint64_t nominal=(mhz+500)/1000*1000, measured=mhz;
+        if (mhz+nominal/100>=nominal && mhz<=nominal+nominal/100) mhz=nominal;
         fHT=htotal; fVT=vtotal; fHSO=hstart-fWidth; fHSW=hend-hstart;
         fVSO=vstart-fHeight; fVSW=vend-vstart; fRefreshMHz=(uint32_t)mhz;
         fHz=(uint32_t)((mhz+500)/1000); fFrameNs=ns/frames;
         fPclk=(uint64_t)htotal*vtotal*mhz/1000; fPanelTiming=true;
+        VFBLOG("Latitude: panel refresh measured %llu.%03llu Hz over %u frames, advertised %u.%03u Hz",
+               measured/1000,measured%1000,frames,fRefreshMHz/1000,fRefreshMHz%1000);
         fBase=cpu;fPanelMemoryValidated=true;fPlaneStep=step;
         setProperty("LatitudePanelPipe",pipe,32); setProperty("LatitudePanelValidated",kOSBooleanTrue);
-        setProperty("LatitudePanelScanout",fBase,64); setProperty("LatitudePanelRefreshMilliHz",mhz,64);
+        setProperty("LatitudePanelScanout",fBase,64); setProperty("LatitudePanelRefreshMilliHz",measured,64);
         VFBLOG("Latitude: validated firmware panel %ux%u pitch %u pipe %c at %u.%03u Hz",fWidth,fHeight,fRowBytes,
                'A'+pipe,fRefreshMHz/1000,fRefreshMHz%1000);
         uint32_t mmW=0,mmH=0;

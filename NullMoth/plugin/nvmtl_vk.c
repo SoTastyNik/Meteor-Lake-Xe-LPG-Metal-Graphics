@@ -5510,8 +5510,34 @@ static void nvmtl_pt_pass_begin(nvk_cmdbuf *c, const nvk_pass *ps, const nvk_pip
  * clears them) to COLOR_ATTACHMENT, and depth/stencil from DEPTH_STENCIL_ATTACHMENT (or UNDEFINED) to it; the same load
  * and store actions and clear values. nvmtl_vk_cmd_end_render puts the colour attachments back in TRANSFER_SRC.
  */
-static void nvmtl_dynr_begin(nvk_cmdbuf *c, const nvk_pass *ps, const nvk_pipeline *p, uint32_t ncol, const uint32_t *cf)
+/*
+ * v95: a pass that clears its colour attachment moved it from UNDEFINED. With render compression on (WindowServer:
+ * "render compression (CCS) ON") ANV takes UNDEFINED as "aux contents unknown" and runs a BLORP ambiguate over the
+ * attachment's whole CCS - an extra GPU operation with its flushes - at every such pass (genX transition_color_buffer:
+ * initial aux usage NONE -> must_init_aux_surface), only for the clear to overwrite it. An attachment the plugin has
+ * already left in TRANSFER_SRC (every pass ends there) moves from TRANSFER_SRC: the clear discards its contents all the
+ * same, and its CCS is valid. nvmtl-ws-clearkeep (live, WindowServer) turns this on; counted either way.
+ */
+static uint64_t g_clr_undef, g_clr_kept;
+void nvmtl_vk_clear_take(uint64_t out[2]) { out[0] = __atomic_exchange_n(&g_clr_undef, 0, __ATOMIC_RELAXED);
+                                           out[1] = __atomic_exchange_n(&g_clr_kept, 0, __ATOMIC_RELAXED); }
+static int nvmtl_clearkeep_on(void)
 {
+    static int on = -1; static uint64_t next;
+    const uint64_t now = clock_gettime_nsec_np(CLOCK_MONOTONIC_RAW);
+    if (on < 0 || now >= next) {
+        next = now + 1000000000ull;
+        const int v = nvmtl_vk_windowserver_serial() && access("/Library/GPUBundles/nvmtl-ws-clearkeep", F_OK) == 0;
+        if (v != on && nvmtl_vk_windowserver_serial())
+            syslog(LOG_ERR, "NullMoth: v95 clear passes from TRANSFER_SRC (no CCS ambiguate) %s", v ? "ON" : "OFF");
+        on = v;
+    }
+    return on;
+}
+static void nvmtl_dynr_begin(nvk_cmdbuf *c, const nvk_pass *ps, const nvk_pipeline *p, uint32_t ncol, const uint32_t *cf,
+                             const uint32_t *wasl)
+{
+    const int keep = nvmtl_clearkeep_on();
     const uint32_t nl = ps->layers > 1 ? ps->layers : 1u;
     VkImageMemoryBarrier ib[NVMTL_NCOL + 1]; uint32_t nb = 0;
     VkRenderingAttachmentInfo ca[NVMTL_NCOL]; memset(ca, 0, sizeof ca);
@@ -5523,8 +5549,10 @@ static void nvmtl_dynr_begin(nvk_cmdbuf *c, const nvk_pass *ps, const nvk_pipeli
         const int ld = (ps->load & NVMTL_LOAD_COLOUR(i)) != 0;
         const int vol = img->mtl_type == 7;   /* a slice of a 3D texture: its range is layer 0 of 1 */
         const VkImageSubresourceRange r = { VK_IMAGE_ASPECT_COLOR_BIT, ps->col_level[i], 1, vol ? 0u : ps->col_layer[i], vol ? 1u : nl };
+        const int rests = !ld && wasl[i] == VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;
+        if (!ld) __atomic_add_fetch(rests && keep ? &g_clr_kept : &g_clr_undef, 1, __ATOMIC_RELAXED);
         ib[nb++] = (VkImageMemoryBarrier){ VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER, NULL, g_bar_w, g_bar_rw,
-            ld ? VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL : VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
+            (ld || (rests && keep)) ? VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL : VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
             VK_QUEUE_FAMILY_IGNORED, VK_QUEUE_FAMILY_IGNORED, (VkImage)img->img, r };
         c->dr_img[c->dr_n] = img->img; c->dr_lvl[c->dr_n] = r.baseMipLevel; c->dr_lay[c->dr_n] = r.baseArrayLayer;
         c->dr_cnt[c->dr_n] = r.layerCount; c->dr_n++;
@@ -5687,6 +5715,8 @@ static int nvmtl_vk_cmd_begin_pass_body(nvk_cmdbuf *c, const nvk_pass *ps, nvk_p
         (ps->load & (NVMTL_LOAD_DEPTH | NVMTL_LOAD_STENCIL)))
         nvmtl_private_depth_layout(c, ps->ds, VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL);
     VkImageView views[2 * NVMTL_NCOL + 2]; uint32_t nviews = 0, was = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL; int first = 1;
+    uint32_t wasl[NVMTL_NCOL];   /* v95: each colour attachment's layout before this pass */
+    for (uint32_t i = 0; i < NVMTL_NCOL; i++) wasl[i] = (i < ncol && cf[i] && ps->col[i]) ? ps->col[i]->layout : VK_IMAGE_LAYOUT_UNDEFINED;
     uint32_t prm = 0;
     for (uint32_t i = 0; p->samples > 1 && i < ncol; i++) if (cf[i] && (rmask & (1u << i)) && ps->res[i] && ps->resview[i]) prm |= 1u << i;
     const int dres = p->samples > 1 && p->has_depth && ps->dres && ps->dresview && (ps->dresmode || ps->sresmode);
@@ -5711,7 +5741,7 @@ static int nvmtl_vk_cmd_begin_pass_body(nvk_cmdbuf *c, const nvk_pass *ps, nvk_p
     if (p->dynr) {
         (void)was; (void)rpShape;
         c->sample_pattern = pattern;
-        nvmtl_dynr_begin(c, ps, p, ncol, cf);
+        nvmtl_dynr_begin(c, ps, p, ncol, cf, wasl);
     } else {
     VkFramebufferCreateInfo fci = { VK_STRUCTURE_TYPE_FRAMEBUFFER_CREATE_INFO, NULL, 0, rpShape ? (VkRenderPass)rpShape : p->rp,
         nviews, views, ps->w, ps->h, ps->layers > 1 ? ps->layers : 1 };

@@ -1114,11 +1114,12 @@ static int nvmtl_noseed(void) { static uint64_t next; static int on; uint64_t no
     return on; }
 static void nvmtl_census(const char *what, uint32_t w, uint32_t h, int surf) {
     static struct { const char *what; uint32_t w, h; int surf; } seen[48]; static int n;
-    @synchronized([NSObject class]) {
-        for (int i = 0; i < n; i++) if (seen[i].what == what && seen[i].w == w && seen[i].h == h && seen[i].surf == surf) return;
-        if (n == 48) return;
-        seen[n].what = what; seen[n].w = w; seen[n].h = h; seen[n].surf = surf; n++;
-    }
+    static os_unfair_lock lk = OS_UNFAIR_LOCK_INIT;   // v95: was @synchronized([NSObject class]), at every render pass
+    os_unfair_lock_lock(&lk);
+    for (int i = 0; i < n; i++) if (seen[i].what == what && seen[i].w == w && seen[i].h == h && seen[i].surf == surf) { os_unfair_lock_unlock(&lk); return; }
+    if (n == 48) { os_unfair_lock_unlock(&lk); return; }
+    seen[n].what = what; seen[n].w = w; seen[n].h = h; seen[n].surf = surf; n++;
+    os_unfair_lock_unlock(&lk);
     nvlog("G14 census: %s %ux%u iosurface=%d (first time in this process)", what, w, h, surf);
 }
 static void nvmtl_frame_dump(const char *tag, const void *base, size_t row, uint32_t w, uint32_t h);
@@ -5160,8 +5161,16 @@ destinationBytesPerImage:(NSUInteger)img options:(MTLBlitOption)opt {
 // debug.nmxfb_blob_ordered) needs no wait here, and WindowServer's main thread
 // then prepares the next frame while the GPU draws this one.
 static int nvmtl_flips_ordered(void) {
-    int v = 0; size_t n = sizeof v;
-    return sysctlbyname("debug.nmxfb_blob_ordered", &v, &n, NULL, 0) == 0 && v == 1;
+    // v95: asked at every commit (twice in WindowServer's); a sysctl is a system call, so the answer holds for a second
+    static _Atomic int cached = -1; static _Atomic uint64_t next;
+    const uint64_t now = clock_gettime_nsec_np(CLOCK_MONOTONIC_RAW);
+    int c = atomic_load_explicit(&cached, memory_order_relaxed);
+    if (c < 0 || now >= atomic_load_explicit(&next, memory_order_relaxed)) {
+        int v = 0; size_t n = sizeof v;
+        c = sysctlbyname("debug.nmxfb_blob_ordered", &v, &n, NULL, 0) == 0 && v == 1;
+        atomic_store_explicit(&cached, c, memory_order_relaxed); atomic_store_explicit(&next, now + 1000000000ull, memory_order_relaxed);
+    }
+    return c;
 }
 void nvmtl_ws_note_present(void);
 - (BOOL)commitAndWaitUntilSubmitted {
@@ -5184,7 +5193,15 @@ static void nvmtl_mark_pending(NVMTLCommandBuffer *cb) {
     cb->_pubN = ++counter;
     CFNumberRef num = CFNumberCreate(NULL, kCFNumberLongLongType, &cb->_pubN);
     if (!num) { cb->_pubN = 0; return; }
-    for (NVMTLTexture *t in cb->_surfAll) if (t->_surf) IOSurfaceSetValue(t->_surf, CFSTR("NMXPending"), num);
+    // v95: several textures (views, planes) of one IOSurface: its value is set once
+    IOSurfaceRef done[16]; unsigned nd = 0;
+    for (NVMTLTexture *t in cb->_surfAll) {
+        if (!t->_surf) continue;
+        unsigned k = 0; while (k < nd && done[k] != t->_surf) k++;
+        if (k < nd) continue;
+        if (nd < 16) done[nd++] = t->_surf;
+        IOSurfaceSetValue(t->_surf, CFSTR("NMXPending"), num);
+    }
     CFRelease(num);
 }
 void nvmtl_mark_published(NVMTLCommandBuffer *cb, NVMTLTexture *t) {

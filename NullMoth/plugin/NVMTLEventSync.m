@@ -771,6 +771,12 @@ static void nvmtl_ws_timing_census(NVMTLCommandBuffer *cb, double deviceStart, d
                    nvmtl_vk_bp_time_take() * u, nvmtl_vk_bpt_time_take() * u, dsT[0] * u, dsT[1] * u, (double)dsT[2] / n,
                    bT[0] * u, (double)bT[1] / n, bT[2] * u);
         }
+        if (gWsEncN) {
+            extern void nvmtl_vk_clear_take(uint64_t out[2]);
+            uint64_t cl[2]; nvmtl_vk_clear_take(cl);
+            syslog(LOG_ERR, "NullMoth: frame timing v95 clear passes over %llu: from UNDEFINED (CCS ambiguate) %.1f, from TRANSFER_SRC %.1f per buffer",
+                   gWsEncN, (double)cl[0] / gWsEncN, (double)cl[1] / gWsEncN);
+        }
         nvmtl_vk_mesa_census();
         memset(gWsPathSum, 0, sizeof gWsPathSum); memset(gWsPathMax, 0, sizeof gWsPathMax); gWsPathN = 0; gWsQueueOwn = 0;
         memset(gWsCpu, 0, sizeof gWsCpu); gWsDraws = gWsPasses = 0;
