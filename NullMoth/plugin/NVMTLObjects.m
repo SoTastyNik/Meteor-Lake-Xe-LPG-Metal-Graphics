@@ -5927,9 +5927,42 @@ uint32_t nvmtl_geoms_from_descriptor(id desc, nvmtl_geom *out, uint32_t max, int
 - (void)sampleCountersInBuffer:(id<MTLCounterSampleBuffer>)b atSampleIndex:(NSUInteger)i withBarrier:(BOOL)w { nvmtl_sample_counter(_cb, b, i, self, w); }
 @end
 
+/*
+ * v93: a no-copy buffer that could not be imported keeps a copy, refreshed from the caller's pages at every submission
+ * and written back after it. Nothing guaranteed those pages were still there: WindowServer unmapped the pages of live
+ * no-copy buffers on samwu07's ThinkBook (SIGSEGV in this copy; and SIGBUS writing back into read-only pages), and here
+ * CoreAnimation freed a stand-in's memory while it was still used (2026-11-30). Both copies check the range first; a
+ * buffer whose pages are gone or not writable keeps its last bytes. Logged a few times.
+ */
+#include <mach/mach_vm.h>
+static int nvmtl_host_range_ok(const void *p, size_t len, vm_prot_t need)
+{
+    mach_vm_address_t a = (mach_vm_address_t)(uintptr_t)p;
+    const mach_vm_address_t end = a + len;
+    while (a < end) {
+        mach_vm_address_t ra = a; mach_vm_size_t rs = 0;
+        vm_region_basic_info_data_64_t info; mach_msg_type_number_t cnt = VM_REGION_BASIC_INFO_COUNT_64; mach_port_t obj = MACH_PORT_NULL;
+        if (mach_vm_region(mach_task_self(), &ra, &rs, VM_REGION_BASIC_INFO_64, (vm_region_info_t)&info, &cnt, &obj) != KERN_SUCCESS)
+            return 0;
+        if (obj != MACH_PORT_NULL) mach_port_deallocate(mach_task_self(), obj);
+        if (ra > a || (info.protection & need) != need) return 0;   // a hole before the next region, or the wrong access
+        a = ra + rs;
+    }
+    return 1;
+}
+static void nvmtl_host_gone_note(NVMTLBuffer *b, const char *what)
+{
+    static _Atomic unsigned said;
+    const unsigned n = atomic_fetch_add(&said, 1);
+    if (n < 8 || (n & 1023) == 0)
+        syslog(LOG_ERR, "NullMoth: buffer: the caller's pages at %p (%zu bytes) are %s - the copy keeps its last bytes (%u so far)",
+               b->_hostPtr, (size_t)b->_hostLen, what, n + 1);
+}
+
 static void nvmtl_buffer_sync_in(NVMTLBuffer *b)
 {
     if (!b || !b->_hostPtr || !b->_b.map || !b->_hostLen) return;
+    if (!nvmtl_host_range_ok(b->_hostPtr, b->_hostLen, VM_PROT_READ)) { nvmtl_host_gone_note(b, "gone (sync in)"); return; }
     const uint64_t t0 = nvmtl_perf_now();
     memcpy(b->_b.map, b->_hostPtr, b->_hostLen);
     nvmtl_perf_note(NVP_SYNCIN, t0, b->_hostLen);
@@ -5943,6 +5976,8 @@ static void nvmtl_buffer_sync_out(NVMTLBuffer *b)
         return;
     }
     if (!b || !b->_hostPtr || !b->_b.map || !b->_hostLen) return;
+    if (!nvmtl_host_range_ok(b->_hostPtr, b->_hostLen, VM_PROT_READ | VM_PROT_WRITE)) {
+        nvmtl_host_gone_note(b, "gone or read-only (sync out)"); return; }
     const uint64_t t0 = nvmtl_perf_now();
     memcpy(b->_hostPtr, b->_b.map, b->_hostLen);
     nvmtl_perf_note(NVP_SYNCOUT, t0, b->_hostLen);

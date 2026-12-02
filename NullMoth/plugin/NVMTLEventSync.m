@@ -636,6 +636,7 @@ static double gWsGpuSum, gWsLatSum, gWsGpuMax, gWsLatMax, gWsSchedSum, gWsSchedM
 /* v40 frame path: commit to done split at scheduled, vkQueueSubmit's start and return, the GPU's first and last timestamp
    and the worker seeing the fence: sched, pre-submit, execbuffer, GPU queue, GPU, signal, after */
 enum { WSP_SCHED, WSP_PRE, WSP_EXEC, WSP_QUEUE, WSP_GPU, WSP_SIGNAL, WSP_AFTER, WSP_N };
+static double gWsQueueOwn;   /* v93: ms of the GPU queue spent behind WindowServer's own previous command buffer */
 static double gWsPathSum[WSP_N], gWsPathMax[WSP_N];
 static unsigned long long gWsPathN;
 /* v75: before commit: WindowServer building the command buffer (made to committed) and waiting for queue capacity */
@@ -675,6 +676,14 @@ static void nvmtl_ws_timing_census(NVMTLCommandBuffer *cb, double deviceStart, d
                 const double ms = (t[k + 1] - t[k]) * 1e-6;
                 gWsPathSum[k] += ms; if (ms > gWsPathMax[k]) gWsPathMax[k] = ms;
             }
+            /* v93: of the GPU queue (submitted -> the GPU starts it), the part WindowServer's previous command buffer
+               was still running on the GPU; the rest waited for other processes' work or the GuC */
+            static double wsPrevEnd;
+            if (t[3] > 0 && t[4] > t[3]) {
+                const double own = wsPrevEnd > t[3] ? ((wsPrevEnd < t[4] ? wsPrevEnd : t[4]) - t[3]) * 1e-6 : 0;
+                gWsQueueOwn += own;
+            }
+            if (t[5] > wsPrevEnd) wsPrevEnd = t[5];
             gWsPathN++;
         }
         unsigned k = 0; while (k < 5 && lat >= kWsLatMs[k]) k++;
@@ -696,10 +705,11 @@ static void nvmtl_ws_timing_census(NVMTLCommandBuffer *cb, double deviceStart, d
             const double ne = gWsEncN ? (double)gWsEncN : 1.0;
             syslog(LOG_ERR, "NullMoth: frame timing path ms avg/max over %llu: encode %.2f/%.1f, capacity wait %.2f/%.1f, "
                    "sched %.2f/%.1f, pre-submit %.2f/%.1f, execbuffer %.2f/%.1f, "
-                   "GPU queue %.2f/%.1f, GPU %.2f/%.1f, signal %.2f/%.1f, after %.2f/%.1f", gWsPathN,
+                   "GPU queue %.2f/%.1f (behind its own previous %.2f), GPU %.2f/%.1f, signal %.2f/%.1f, after %.2f/%.1f", gWsPathN,
                    gWsEncSum / ne, gWsEncMax, gWsCapSum / ne, gWsCapMax,
                    gWsPathSum[WSP_SCHED] / n, gWsPathMax[WSP_SCHED], gWsPathSum[WSP_PRE] / n, gWsPathMax[WSP_PRE],
                    gWsPathSum[WSP_EXEC] / n, gWsPathMax[WSP_EXEC], gWsPathSum[WSP_QUEUE] / n, gWsPathMax[WSP_QUEUE],
+                   gWsQueueOwn / n,
                    gWsPathSum[WSP_GPU] / n, gWsPathMax[WSP_GPU], gWsPathSum[WSP_SIGNAL] / n, gWsPathMax[WSP_SIGNAL],
                    gWsPathSum[WSP_AFTER] / n, gWsPathMax[WSP_AFTER]);
         }
@@ -762,7 +772,7 @@ static void nvmtl_ws_timing_census(NVMTLCommandBuffer *cb, double deviceStart, d
                    bT[0] * u, (double)bT[1] / n, bT[2] * u);
         }
         nvmtl_vk_mesa_census();
-        memset(gWsPathSum, 0, sizeof gWsPathSum); memset(gWsPathMax, 0, sizeof gWsPathMax); gWsPathN = 0;
+        memset(gWsPathSum, 0, sizeof gWsPathSum); memset(gWsPathMax, 0, sizeof gWsPathMax); gWsPathN = 0; gWsQueueOwn = 0;
         memset(gWsCpu, 0, sizeof gWsCpu); gWsDraws = gWsPasses = 0;
         gWsEncSum = gWsEncMax = gWsCapSum = gWsCapMax = 0; gWsEncN = 0;
         memset(gWsGpu, 0, sizeof gWsGpu); memset(gWsLat, 0, sizeof gWsLat);
