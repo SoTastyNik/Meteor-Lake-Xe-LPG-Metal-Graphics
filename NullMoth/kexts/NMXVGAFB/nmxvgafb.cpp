@@ -91,11 +91,14 @@ private:
     static constexpr unsigned kFlipSlots = 4;
     FlipSlot fFlip[kFlipSlots] = {};
     int fFlipCur = -1;                    // the slot on the panel, -1 the firmware plane
+    uint32_t fFlipPendSurf = 0;           // v92: an early flip's PLANE_SURF not latched yet (0: none)
+    int fFlipPrevSlot = -1;               // v92: the slot still scanned out until that flip latches
     IOLock *fFlipLock = nullptr;
     void latitudeFlipInit(IOPCIDevice *pci);
     void latitudeVblSync();
     void latitudeFlipFini();
-    bool latitudePlaneTo(uint32_t surf, uint32_t stride, bool tile4 = false);
+    bool latitudePlaneTo(uint32_t surf, uint32_t stride, bool tile4 = false, bool early = false);
+    bool latitudeWaitLatch(uint32_t surf, uint64_t t0, bool quick = false);
     IOReturn latitudeFlip(NMXScanoutSurface *r);
     IOReturn latitudeHome();
     // The hardware cursor (debug.nmxfb_hwcursor), a 256x256 ARGB plane on the panel's pipe. Without one WindowServer
@@ -814,6 +817,21 @@ static SInt64 gLatFlips, gLatFlipFills, gLatFlipRefused, gLatFlipTimeouts, gLatF
  */
 static int gLatFlipFlush = 2;
 static SInt64 gLatFlipFlushUs;
+/*
+ * v92: early flips. v90's frame trace: in 828 back-to-back Launchpad frames WindowServer's next frame reached the GPU
+ * only after the previous one was on the panel (next transaction 0.36 ms after the flip, median), while the GPU sat idle
+ * from a frame's "ready" to its vblank (~4 ms): CPU, GPU and the display took turns. A flip completed its transaction
+ * only once PLANE_SURFLIVE had taken the new surface. WindowServer rotates three surfaces (0x1, 0x3, 0x4), so with
+ * debug.nmxfb_flip_early=1 the plane is armed and the transaction completes at once; the next flip first waits for
+ * this one to latch (every frame reaches the panel, none is replaced while armed), and the slot still scanned out is
+ * kept from new surfaces until then. 0 (default) waits for the latch as before.
+ */
+static int gLatFlipEarly = 0;
+static SInt64 gLatFlipEarlyCount;
+SYSCTL_INT(_debug, OID_AUTO, nmxfb_flip_early, CTLFLAG_RW | CTLFLAG_LOCKED, &gLatFlipEarly, 0,
+           "MateBook panel: 1 = a surface flip completes when armed, the next one waits for its latch (v92); 0 = each flip waits for its own latch");
+SYSCTL_QUAD(_debug, OID_AUTO, nmxfb_flip_early_count, CTLFLAG_RD | CTLFLAG_LOCKED, &gLatFlipEarlyCount,
+            "MateBook panel: flips completed when armed (debug.nmxfb_flip_early=1)");
 SYSCTL_INT(_debug, OID_AUTO, nmxfb_flip_flush, CTLFLAG_RW | CTLFLAG_LOCKED, &gLatFlipFlush, 0,
            "MateBook panel: write a flipped surface's cache lines back before the plane reads it: 1 = every flip, "
            "2 = a Tile4 surface when it takes a slot, a linear one every flip (default), 0 = never");
@@ -889,15 +907,33 @@ void NMXVGAFB::latitudeFlipFini()
 
 // PLANE_SURF arms the plane's double-buffered registers (stride too); the switch happens at the next vblank, when
 // PLANE_SURFLIVE takes the address. Waits for that (the surface left behind is free for WindowServer only then).
-bool NMXVGAFB::latitudePlaneTo(uint32_t surf, uint32_t stride, bool tile4)
+bool NMXVGAFB::latitudePlaneTo(uint32_t surf, uint32_t stride, bool tile4, bool early)
 {
     volatile uint8_t *regs = (volatile uint8_t *)fRegsMap->getVirtualAddress();
+    // v92: an early flip still armed must reach the panel before the double-buffered registers are written again
+    if (fFlipPendSurf) {
+        (void)latitudeWaitLatch(fFlipPendSurf, mach_absolute_time(), true);
+        fFlipPendSurf = 0; fFlipPrevSlot = -1;
+    }
     // v41: PLANE_CTL's tiling field (bits 12:10), armed with the rest by the PLANE_SURF write: linear as the firmware
     // left it, or 5 = Tile4 for the plugin's zero-copy surfaces
     *(volatile uint32_t *)(regs + 0x70180 + fPlaneStep) = (fGopCtl & ~(7u << 10)) | (tile4 ? (5u << 10) : 0u);
     *(volatile uint32_t *)(regs + 0x70188 + fPlaneStep) = stride;
     *(volatile uint32_t *)(regs + 0x7019c + fPlaneStep) = surf;
-    const uint64_t t0 = mach_absolute_time();
+    if (early) {
+        fFlipPendSurf = surf;
+        OSAddAtomic64(1, &gLatFlipEarlyCount);
+        return true;
+    }
+    return latitudeWaitLatch(surf, mach_absolute_time());
+}
+
+// the plane takes the armed PLANE_SURF at the next vblank (PLANE_SURFLIVE): true once it has, false after 50 ms;
+// quick (v92, an early flip armed a while ago): no sleep to the vblank when it has latched already
+bool NMXVGAFB::latitudeWaitLatch(uint32_t surf, uint64_t t0, bool quick)
+{
+    volatile uint8_t *regs = (volatile uint8_t *)fRegsMap->getVirtualAddress();
+    if (quick && ((*(const volatile uint32_t *)(regs + 0x701ac + fPlaneStep)) & ~0xfffu) == (surf & ~0xfffu)) return true;
     /*
      * v69: the switch happens at the start of the next vblank, which the scanline (PIPEDSL) dates: sleep until just
      * after it, then look in short steps. Checks a millisecond apart took 1.15 ms each and saw the latch ~0.6 ms late
@@ -1433,7 +1469,7 @@ IOReturn NMXVGAFB::latitudeFlip(NMXScanoutSurface *r)
     for (int i = 0; i < (int)kFlipSlots; i++) {
         const FlipSlot &s = fFlip[i];
         if (s.md == md && s.surfaceId == r->surfaceId && s.pitch == r->pitch) { hit = i; break; }
-        if (i == fFlipCur) continue;                            // never the one on the panel
+        if (i == fFlipCur || i == fFlipPrevSlot) continue;    // never the one on the panel (v92: or still on it)
         if (victim < 0 || !s.md || (fFlip[victim].md && s.lastUse < fFlip[victim].lastUse)) victim = i;
     }
     IOReturn ret = kIOReturnSuccess;
@@ -1482,7 +1518,10 @@ IOReturn NMXVGAFB::latitudeFlip(NMXScanoutSurface *r)
     if (hit >= 0 && (hit != fFlipCur || fFlip[hit].tile4 != tile4)) {
         // a tiled plane reads its surface through a DPT: PLANE_SURF is the DPT's GGTT address (v44)
         const uint32_t surf = tile4 ? fFlip[hit].dptGgtt : (uint32_t)(fWin + (uint64_t)hit * fSlotBytes);
-        if (latitudePlaneTo((fGopSurf & 0xfffu) | surf, (fGopStride & ~0x7ffu) | (r->pitch / unit), tile4)) {
+        const int was = fFlipCur;
+        const bool early = gLatFlipEarly == 1;
+        if (latitudePlaneTo((fGopSurf & 0xfffu) | surf, (fGopStride & ~0x7ffu) | (r->pitch / unit), tile4, early)) {
+            if (early && was != hit) fFlipPrevSlot = was;     // scanned out until this flip latches
             fFlipCur = hit; fFlip[hit].tile4 = tile4;
             static SInt32 tileLogs;
             if (tile4 && tileLogs < 4) { tileLogs++; VFBLOG("Latitude: surface 0x%x on the panel in Tile4 (stride %u tiles)", r->surfaceId, r->pitch / 128); }
@@ -1687,6 +1726,7 @@ bool NMXVGAFB::start(IOService *provider)
     sysctl_register_oid(&sysctl__debug_nmxfb_flip_fills);   sysctl_register_oid(&sysctl__debug_nmxfb_flip_refused);
     sysctl_register_oid(&sysctl__debug_nmxfb_flip_timeouts); sysctl_register_oid(&sysctl__debug_nmxfb_flip_wait_us);
     sysctl_register_oid(&sysctl__debug_nmxfb_flip_flush);   sysctl_register_oid(&sysctl__debug_nmxfb_flip_flush_us);
+    sysctl_register_oid(&sysctl__debug_nmxfb_flip_early);   sysctl_register_oid(&sysctl__debug_nmxfb_flip_early_count);
     sysctl_register_oid(&sysctl__debug_nmxfb_hw_gamma);     sysctl_register_oid(&sysctl__debug_nmxfb_hw_gamma_loads);
     gLatInst = this;
     sysctl_register_oid(&sysctl__debug_nmxfb_vbl_sync);     sysctl_register_oid(&sysctl__debug_nmxfb_vbl_syncs);
@@ -1708,6 +1748,7 @@ void NMXVGAFB::stop(IOService *provider)
     sysctl_unregister_oid(&sysctl__debug_nmxfb_flip_fills);   sysctl_unregister_oid(&sysctl__debug_nmxfb_flip_refused);
     sysctl_unregister_oid(&sysctl__debug_nmxfb_flip_timeouts); sysctl_unregister_oid(&sysctl__debug_nmxfb_flip_wait_us);
     sysctl_unregister_oid(&sysctl__debug_nmxfb_flip_flush);   sysctl_unregister_oid(&sysctl__debug_nmxfb_flip_flush_us);
+    sysctl_unregister_oid(&sysctl__debug_nmxfb_flip_early);   sysctl_unregister_oid(&sysctl__debug_nmxfb_flip_early_count);
     sysctl_unregister_oid(&sysctl__debug_nmxfb_hw_gamma);     sysctl_unregister_oid(&sysctl__debug_nmxfb_hw_gamma_loads);
     sysctl_unregister_oid(&sysctl__debug_nmxfb_hwcursor);     sysctl_unregister_oid(&sysctl__debug_nmxfb_hwcursor_images);
     sysctl_unregister_oid(&sysctl__debug_nmxfb_hwcursor_refused);
