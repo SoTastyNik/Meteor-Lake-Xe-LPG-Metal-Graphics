@@ -4529,6 +4529,7 @@ VkResult anv_GetImageOpaqueCaptureDataEXT(
  * (its drirc switch is off and xmlconfig is disabled). Returns plane 0's isl_aux_usage (ISL_AUX_USAGE_NONE = 0,
  * CCS_E = 4 ...), or -1 for no image; *isl_usage gets the main surface's ISL usage bits (DISABLE_AUX shows why).
  */
+__attribute__((visibility("default"))) int nmx_anv_image_aux(VkImage _image, uint64_t *isl_usage);
 __attribute__((visibility("default"))) int
 nmx_anv_image_aux(VkImage _image, uint64_t *isl_usage)
 {
