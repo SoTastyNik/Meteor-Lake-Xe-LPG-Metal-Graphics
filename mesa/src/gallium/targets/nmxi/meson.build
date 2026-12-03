@@ -9,7 +9,7 @@ libnmx_iris = shared_library(
     inc_src, inc_include, inc_util, inc_gallium, inc_gallium_aux, inc_gallium_drivers, inc_gallium_winsys,
   ],
   link_with : [libgallium],
-  dependencies : [driver_iris, idep_mesautil, idep_nir, dep_libdrm],
+  dependencies : [driver_iris, idep_mesautil, idep_nir, idep_xmlconfig, dep_libdrm],
   gnu_symbol_visibility : 'hidden',
   install : false,
 )

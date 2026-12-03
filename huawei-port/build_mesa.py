@@ -159,7 +159,9 @@ def iris_probe(cross, env):
     status = OUT / 'iris-status.txt'
     try:
         run('iris-setup', ['meson', 'setup', str(WORK / 'iris'), 'mesa', '--cross-file', str(cross), '--prefix', str(PREFIX),
-                           '--buildtype=release', '-Dvulkan-drivers=', '-Dgallium-drivers=iris', '-Dplatforms=',
+                           # vulkan-drivers=intel as in ANV's build: with no GL/Vulkan consumer Mesa builds NIR
+                           # headers-only (with_gfx_compute false) and libnmx_iris lacks every nir_* symbol
+                           '--buildtype=release', '-Dvulkan-drivers=intel', '-Dgallium-drivers=iris', '-Dplatforms=',
                            '-Dopengl=false', '-Dgles1=disabled', '-Dgles2=disabled', '-Degl=disabled', '-Dglx=disabled',
                            '-Dgbm=disabled', '-Dglvnd=disabled', '-Dllvm=disabled', '-Dmesa-clc=system',
                            '-Dmicrosoft-clc=disabled', '-Dintel-rt=disabled', '-Dvideo-codecs=', '-Dvulkan-layers=',
@@ -169,7 +171,8 @@ def iris_probe(cross, env):
         # -k 0: every file that does not compile on macOS shows up in one run. The whole tree: iris, its per-GPU-generation
         # libraries, and the stage 1 skeleton src/gallium/targets/nmxi (libnmx_iris + nmxi-test), whose link shows any
         # symbol iris needs that macOS lacks
-        run('iris-build', ['ninja', '-k', '0', '-C', str(WORK / 'iris')], env)
+        run('iris-build', ['ninja', '-k', '0', '-C', str(WORK / 'iris'), 'src/gallium/drivers/iris/libiris.a',
+                           'src/gallium/targets/nmxi/libnmx_iris.dylib', 'src/gallium/targets/nmxi/nmxi-test'], env)
         out = OUT / 'nmxi'
         out.mkdir(exist_ok=True)
         lib, test = out / 'libnmx_iris.dylib', out / 'nmxi-test'
