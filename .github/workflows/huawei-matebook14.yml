@@ -86,12 +86,13 @@ jobs:
 
   mesa:
     if: ${{ !inputs.artifacts_run && !inputs.mesa_run && inputs.probe != 'yes' }}
-    runs-on: macos-15
+    # 2026-12-03: on Intel - the arm64 runners were capacity-starved; build_mesa.py builds mesa_clc/vtn_bindgen2 here first
+    runs-on: macos-15-intel
     timeout-minutes: 120
     steps:
       - uses: actions/checkout@v4
       - run: python3 huawei-port/apply_identity.py --check
-      - run: brew install meson ninja pkgconf bison flex llvm@20 spirv-tools
+      - run: brew install meson ninja pkgconf bison flex llvm spirv-llvm-translator spirv-tools glslang
       - run: python3 -m venv .venv && .venv/bin/pip install mako pyyaml packaging
       - run: .venv/bin/python huawei-port/build_mesa.py out/mesa
       - uses: actions/upload-artifact@v4

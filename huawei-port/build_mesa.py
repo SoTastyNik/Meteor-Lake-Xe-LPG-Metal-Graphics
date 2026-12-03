@@ -1,7 +1,10 @@
-"""Cross-build libdrm and Mesa's Intel Vulkan driver (ANV) for x86_64 macOS on an arm64 macOS host.
+"""Build libdrm and Mesa's Intel Vulkan driver (ANV) for x86_64 macOS.
 
-The project's CLC tools in build-tree/tools (mesa_clc, vtn_bindgen2, llvm-spirv) are arm64
-binaries, so this runs on Apple Silicon, as the original build did (build-tree/x86_64-macos.ini).
+On an arm64 host (the original build, build-tree/x86_64-macos.ini) it cross-builds with the project's arm64 CLC tools
+in build-tree/tools (mesa_clc, vtn_bindgen2, llvm-spirv). GitHub's arm64 runners are capacity-starved (2026-12-03:
+the job was twice "not acquired by Runner of type hosted"), so on an x86_64 host (macos-15-intel) it first builds
+mesa_clc and vtn_bindgen2 from this tree against Homebrew's LLVM and SPIRV-LLVM-Translator, then the driver with the
+same options as before: the tools run only on the build host, and ANV links nothing new.
 The only Huawei change inside Mesa is anv_latitude_heap.h (pci_id 0x7d55), applied beforehand
 by huawei-port/apply_identity.py.
 
@@ -31,31 +34,71 @@ def run(name, cmd, env):
         raise SystemExit(f'{name} failed ({p.returncode})')
 
 
+def native_tools(brew, env):
+    # x86_64 host: mesa_clc and vtn_bindgen2 built from this tree (Homebrew llvm + spirv-llvm-translator + spirv-tools)
+    llvm = brew / 'opt/llvm'
+    tenv = dict(env)
+    tenv['PATH'] = os.pathsep.join([str(llvm / 'bin'), tenv['PATH']])
+    tenv['PKG_CONFIG_PATH'] = os.pathsep.join(str(brew / f'opt/{f}/lib/pkgconfig') for f in
+                                              ('spirv-llvm-translator', 'spirv-tools', 'llvm', 'zstd'))
+    nat = WORK / 'clc-native.ini'
+    nat.write_text("[binaries]\n"
+                   f"llvm-config = '{llvm / 'bin/llvm-config'}'\n"
+                   f"ar = '{llvm / 'bin/llvm-ar'}'\n")
+    run('clc-setup', ['meson', 'setup', str(WORK / 'clc'), 'mesa', '--native-file', str(nat), '--buildtype=release',
+                      '-Dvulkan-drivers=', '-Dgallium-drivers=', '-Dplatforms=', '-Dopengl=false', '-Dgles1=disabled',
+                      '-Dgles2=disabled', '-Degl=disabled', '-Dglx=disabled', '-Dgbm=disabled', '-Dglvnd=disabled',
+                      '-Dllvm=enabled', '-Dshared-llvm=enabled', '-Dmesa-clc=enabled', '-Dinstall-mesa-clc=true',
+                      '-Dprecomp-compiler=disabled', '-Dmicrosoft-clc=disabled', '-Dspirv-tools=enabled', '-Dtools=',
+                      '-Dbuild-tests=false', '-Dxmlconfig=disabled', '-Dexpat=disabled', '-Dzstd=disabled',
+                      '-Dvalgrind=disabled', '-Dlibunwind=disabled', '-Dlmsensors=disabled', '-Dvideo-codecs=',
+                      '-Dvulkan-layers='], tenv)
+    run('clc-build', ['ninja', '-C', str(WORK / 'clc'), 'src/compiler/clc/mesa_clc', 'src/compiler/spirv/vtn_bindgen2'], tenv)
+    bin_dir = WORK / 'tools-bin'
+    bin_dir.mkdir(exist_ok=True)
+    for t in ('src/compiler/clc/mesa_clc', 'src/compiler/spirv/vtn_bindgen2'):
+        shutil.copy2(WORK / 'clc' / t, bin_dir / Path(t).name)
+    glslang = shutil.which('glslangValidator', path=tenv['PATH']) or shutil.which('glslang', path=tenv['PATH'])
+    assert glslang, 'no glslang'
+    if Path(glslang).name != 'glslangValidator':
+        (bin_dir / 'glslangValidator').symlink_to(glslang)
+    (LOGS / 'tool-deps.txt').write_text(subprocess.run(['otool', '-L', str(bin_dir / 'mesa_clc'), str(bin_dir / 'vtn_bindgen2')],
+                                                       capture_output=True, text=True).stdout)
+    return bin_dir, llvm
+
+
 def main():
-    assert subprocess.check_output(['uname', '-m'], text=True).strip() == 'arm64', 'run on an arm64 host'
+    host = subprocess.check_output(['uname', '-m'], text=True).strip()
+    assert host in ('arm64', 'x86_64'), host
     for d in (WORK, LOGS):
         d.mkdir(parents=True, exist_ok=True)
     assert b'pci_id == 0x7d55' in (R / 'mesa/src/intel/vulkan/anv_latitude_heap.h').read_bytes(), 'identity patch missing'
-    for p in (TOOLS / 'bin').iterdir():
-        p.chmod(0o755)
     brew = Path(subprocess.check_output(['brew', '--prefix'], text=True).strip())
     env = dict(os.environ)
-    env['PATH'] = os.pathsep.join([str(Path(sys.executable).parent), str(TOOLS / 'bin'), str(brew / 'opt/bison/bin'),
-                                   str(brew / 'opt/flex/bin'), env['PATH']])
-    env['DYLD_FALLBACK_LIBRARY_PATH'] = str(TOOLS / 'lib')
     env['MACOSX_DEPLOYMENT_TARGET'] = '15.0'
-    # record what the host tools need, for diagnosing a missing LLVM/clang runtime
-    (LOGS / 'tool-deps.txt').write_text(subprocess.run(['otool', '-L', str(TOOLS / 'bin/mesa_clc'), str(TOOLS / 'bin/vtn_bindgen2')],
-                                                       capture_output=True, text=True).stdout)
+    if host == 'arm64':
+        for p in (TOOLS / 'bin').iterdir():
+            p.chmod(0o755)
+        tool_bin, llvm = TOOLS / 'bin', brew / 'opt/llvm@20'
+        env['DYLD_FALLBACK_LIBRARY_PATH'] = str(TOOLS / 'lib')
+        # record what the host tools need, for diagnosing a missing LLVM/clang runtime
+        (LOGS / 'tool-deps.txt').write_text(subprocess.run(['otool', '-L', str(TOOLS / 'bin/mesa_clc'), str(TOOLS / 'bin/vtn_bindgen2')],
+                                                           capture_output=True, text=True).stdout)
+    else:
+        env['PATH'] = os.pathsep.join([str(Path(sys.executable).parent), str(brew / 'opt/bison/bin'), str(brew / 'opt/flex/bin'),
+                                       env['PATH']])
+        tool_bin, llvm = native_tools(brew, env)
+    env['PATH'] = os.pathsep.join([str(Path(sys.executable).parent), str(tool_bin), str(brew / 'opt/bison/bin'),
+                                   str(brew / 'opt/flex/bin'), env['PATH']])
 
     # Apple ar cannot write the empty archives Mesa declares (libintel_decoder_gen.a); llvm-ar can
-    assert (brew / 'opt/llvm@20/bin/llvm-ar').is_file()
+    assert (llvm / 'bin/llvm-ar').is_file()
     cross = WORK / 'x86_64-macos.ini'
     cross.write_text(f"""[binaries]
 c = ['clang', '-arch', 'x86_64', '-mmacosx-version-min=15.0']
 cpp = ['clang++', '-arch', 'x86_64', '-mmacosx-version-min=15.0']
 objc = ['clang', '-arch', 'x86_64', '-mmacosx-version-min=15.0']
-ar = '{brew / 'opt/llvm@20/bin/llvm-ar'}'
+ar = '{llvm / 'bin/llvm-ar'}'
 strip = 'strip'
 pkg-config = '{shutil.which('pkg-config', path=env['PATH'])}'
 [host_machine]
@@ -65,7 +108,7 @@ cpu = 'x86_64'
 endian = 'little'
 [properties]
 pkg_config_libdir = '{PREFIX / 'lib/pkgconfig'}'
-needs_exe_wrapper = true
+needs_exe_wrapper = {'true' if host == 'arm64' else 'false'}
 """)
 
     run('libdrm-setup', ['meson', 'setup', str(WORK / 'libdrm'), 'libdrm', '--cross-file', str(cross), '--prefix', str(PREFIX),
@@ -97,6 +140,10 @@ needs_exe_wrapper = true
             subprocess.run(['install_name_tool', '-change', dep, '/Library/GPUBundles/nvmtl/libdrm.2.dylib',
                             str(out / 'libvulkan_intel.dylib')], check=True)
     (LOGS / 'anv-deps.txt').write_text(subprocess.check_output(['otool', '-L', str(out / 'libvulkan_intel.dylib')], text=True))
+    # nothing from the build host may ship (Homebrew's LLVM, SPIRV-Tools, zstd ...)
+    for line in (LOGS / 'anv-deps.txt').read_text().splitlines()[1:]:
+        dep = line.strip().split(' (')[0]
+        assert dep.startswith(('/usr/lib/', '/System/', '/Library/GPUBundles/nvmtl/')), f'ANV links {dep}'
     for p in out.iterdir():
         subprocess.run(['codesign', '--force', '--sign', '-', '--timestamp=none', str(p)], check=True)
     (OUT / 'SHA256SUMS.txt').write_text(''.join(f'{hashlib.sha256(p.read_bytes()).hexdigest()}  nvmtl/{p.name}\n'
