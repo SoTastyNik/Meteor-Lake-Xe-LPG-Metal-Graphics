@@ -5532,17 +5532,26 @@ static uint64_t g_cmp[3][2], g_cmp_new;   /* [screen, full-screen offscreen, sma
 static void nvmtl_cmp_census(const nvk_image *img)
 {
     if (!img || __atomic_exchange_n((uint32_t *)&img->cmp_seen, 1, __ATOMIC_RELAXED)) return;
-    static PFN_vkGetImageSubresourceLayout2 gisl2; static int tried;
-    if (!tried) { tried = 1;
-        gisl2 = (PFN_vkGetImageSubresourceLayout2)pvkGetDeviceProcAddr(g_dev, "vkGetImageSubresourceLayout2");
-        if (!gisl2) gisl2 = (PFN_vkGetImageSubresourceLayout2)pvkGetDeviceProcAddr(g_dev, "vkGetImageSubresourceLayout2EXT"); }
-    int comp = -1;
-    if (gisl2 && g_cmpctl && img->img) {
-        VkImageCompressionPropertiesEXT cp = { VK_STRUCTURE_TYPE_IMAGE_COMPRESSION_PROPERTIES_EXT };
-        VkSubresourceLayout2 sl = { VK_STRUCTURE_TYPE_SUBRESOURCE_LAYOUT_2, &cp };
-        const VkImageSubresource2 is = { VK_STRUCTURE_TYPE_IMAGE_SUBRESOURCE_2, NULL, { VK_IMAGE_ASPECT_COLOR_BIT, 0, 0 } };
-        gisl2(g_dev, (VkImage)img->img, &is, &sl);
-        comp = !(cp.imageCompressionFlags & VK_IMAGE_COMPRESSION_DISABLED_EXT);
+    /* v97: our ANV answers directly (nmx_anv_image_aux, anv_image.c): this build does not expose
+       VK_EXT_image_compression_control (v96: "no compression query") */
+    typedef int (*aux_fn)(VkImage, uint64_t *);
+    static aux_fn anv_aux; static int tried;
+    if (!tried) { tried = 1; anv_aux = (aux_fn)dlsym(RTLD_DEFAULT, "nmx_anv_image_aux"); }
+    int comp = -1, aux = -1; uint64_t islu = 0;
+    if (anv_aux && img->img) {
+        aux = anv_aux((VkImage)img->img, &islu);
+        /* isl_aux_usage: 0 NONE, 1 HIZ, 2 MCS, 3 CCS_D, 4 CCS_E, 5 FCV_CCS_E, 6 MC, 7 HIZ_CCS_WT, 8 HIZ_CCS, 9 MCS_CCS, 10 STC_CCS */
+        comp = aux >= 3 && aux != 7 && aux != 8 ? 1 : aux >= 0 ? 0 : -1;
+    } else if (g_cmpctl && img->img) {
+        static PFN_vkGetImageSubresourceLayout2 gisl2; static int gtried;
+        if (!gtried) { gtried = 1; gisl2 = (PFN_vkGetImageSubresourceLayout2)pvkGetDeviceProcAddr(g_dev, "vkGetImageSubresourceLayout2"); }
+        if (gisl2) {
+            VkImageCompressionPropertiesEXT cp = { VK_STRUCTURE_TYPE_IMAGE_COMPRESSION_PROPERTIES_EXT };
+            VkSubresourceLayout2 sl = { VK_STRUCTURE_TYPE_SUBRESOURCE_LAYOUT_2, &cp };
+            const VkImageSubresource2 is = { VK_STRUCTURE_TYPE_IMAGE_SUBRESOURCE_2, NULL, { VK_IMAGE_ASPECT_COLOR_BIT, 0, 0 } };
+            gisl2(g_dev, (VkImage)img->img, &is, &sl);
+            comp = !(cp.imageCompressionFlags & VK_IMAGE_COMPRESSION_DISABLED_EXT);
+        }
     }
     const int k = img->tiling == 2 ? 0 : (uint64_t)img->w * img->h >= 2880ull * 1920 * 8 / 10 ? 1 : 2;
     __atomic_add_fetch(&g_cmp[k][0], 1, __ATOMIC_RELAXED);
@@ -5550,10 +5559,13 @@ static void nvmtl_cmp_census(const nvk_image *img)
     __atomic_add_fetch(&g_cmp_new, 1, __ATOMIC_RELAXED);
     static _Atomic unsigned said;
     if (k < 2 && atomic_fetch_add(&said, 1) < 24)
+    {
+        static const char *const kAux[] = { "none", "HiZ", "MCS", "CCS_D", "CCS_E", "FCV_CCS_E", "MC", "HiZ_CCS_WT", "HiZ_CCS", "MCS_CCS", "STC_CCS" };
         syslog(LOG_ERR, "NullMoth: v96 render target %ux%u %s: format %u, usage 0x%x, flags 0x%x%s, %u mip(s), %u sample(s), "
-               "compressed %s", img->w, img->h, k ? "offscreen" : "screen Tile4", img->fmt, img->usage, img->vkflags,
-               (img->vkflags & VK_IMAGE_CREATE_MUTABLE_FORMAT_BIT) ? " (mutable format)" : "", img->mips, img->samples,
-               comp < 0 ? "unknown" : comp ? "YES" : "no");
+               "compressed %s (ANV aux %s, ISL usage 0x%llx)", img->w, img->h, k ? "offscreen" : "screen Tile4", img->fmt, img->usage,
+               img->vkflags, (img->vkflags & VK_IMAGE_CREATE_MUTABLE_FORMAT_BIT) ? " (mutable format)" : "", img->mips, img->samples,
+               comp < 0 ? "unknown" : comp ? "YES" : "no", aux >= 0 && aux <= 10 ? kAux[aux] : "?", (unsigned long long)islu);
+    }
 }
 void nvmtl_vk_cmp_take(char *out, size_t n)
 {
@@ -5563,7 +5575,7 @@ void nvmtl_vk_cmp_take(char *out, size_t n)
              (unsigned long long)nw, (unsigned long long)c[0][1], (unsigned long long)c[0][0], (unsigned long long)c[1][1],
              (unsigned long long)c[1][0], (unsigned long long)c[2][1], (unsigned long long)c[2][0], g_cmpctl ? "" : " (no compression query)");
 }
-static uint64_t g_core_n[2][3]; static uint32_t g_core_apic[2][128];
+static uint64_t g_core_n[2][3]; static uint32_t g_core_apic[2][128]; static uint8_t g_core_kind[128];   /* v97: 1 + kind per APIC id */
 void nvmtl_core_note(int site)
 {
     if (site < 0 || site > 1) return;
@@ -5572,7 +5584,7 @@ void nvmtl_core_note(int site)
     const uint32_t t = a >> 24; const int k = t == 0x40 ? 0 : t == 0x20 ? 1 : 2;
     __asm__ volatile("cpuid" : "=a"(a), "=b"(b), "=c"(c), "=d"(d) : "a"(0x0Bu), "c"(0u));
     __atomic_add_fetch(&g_core_n[site][k], 1, __ATOMIC_RELAXED);
-    if (d < 128) __atomic_add_fetch(&g_core_apic[site][d], 1, __ATOMIC_RELAXED);
+    if (d < 128) { __atomic_add_fetch(&g_core_apic[site][d], 1, __ATOMIC_RELAXED); g_core_kind[d] = (uint8_t)(k + 1); }
 }
 void nvmtl_core_take(char *out, size_t n)
 {
@@ -5584,7 +5596,7 @@ void nvmtl_core_take(char *out, size_t n)
                         (unsigned long long)k[0], (unsigned long long)k[1], (unsigned long long)k[2]);
         for (int id = 0; id < 128 && len >= 0 && (size_t)len < n; id++) {
             const uint32_t v = __atomic_exchange_n(&g_core_apic[s][id], 0, __ATOMIC_RELAXED);
-            if (v) len += snprintf(out + len, n - (size_t)len, " %d:%u", id, v);
+            if (v) len += snprintf(out + len, n - (size_t)len, " %d%s:%u", id, g_core_kind[id] == 1 ? "P" : g_core_kind[id] == 2 ? "E" : "", v);
         }
     }
 }

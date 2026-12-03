@@ -4522,3 +4522,20 @@ VkResult anv_GetImageOpaqueCaptureDataEXT(
 
    return VK_SUCCESS;
 }
+
+/*
+ * NullMoth / MateBook (v97): which compression ANV chose for an image, for the plugin's compression census. The plugin
+ * finds it with dlsym(RTLD_DEFAULT, "nmx_anv_image_aux"): this build does not expose VK_EXT_image_compression_control
+ * (its drirc switch is off and xmlconfig is disabled). Returns plane 0's isl_aux_usage (ISL_AUX_USAGE_NONE = 0,
+ * CCS_E = 4 ...), or -1 for no image; *isl_usage gets the main surface's ISL usage bits (DISABLE_AUX shows why).
+ */
+__attribute__((visibility("default"))) int
+nmx_anv_image_aux(VkImage _image, uint64_t *isl_usage)
+{
+   ANV_FROM_HANDLE(anv_image, image, _image);
+   if (!image)
+      return -1;
+   if (isl_usage)
+      *isl_usage = image->planes[0].primary_surface.isl.usage;
+   return (int)image->planes[0].aux_usage;
+}
