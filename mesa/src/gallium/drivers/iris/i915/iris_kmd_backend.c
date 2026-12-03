@@ -226,8 +226,12 @@ i915_gem_mmap_offset(struct iris_bufmgr *bufmgr, struct iris_bo *bo)
       map = intel_virtio_bo_mmap(iris_bufmgr_get_fd(bufmgr),
                                  bo->gem_handle, bo->size, NULL);
    else
+#ifdef __APPLE__
+      map = iris_nmx_mmap(iris_bufmgr_get_fd(bufmgr), mmap_arg.offset, bo->size);
+#else
       map = mmap(0, bo->size, PROT_READ | PROT_WRITE, MAP_SHARED,
                  iris_bufmgr_get_fd(bufmgr), mmap_arg.offset);
+#endif
    if (map == MAP_FAILED) {
       DBG("%s:%d: Error mapping buffer %d (%s): %s .\n",
           __FILE__, __LINE__, bo->gem_handle, bo->name, strerror(errno));

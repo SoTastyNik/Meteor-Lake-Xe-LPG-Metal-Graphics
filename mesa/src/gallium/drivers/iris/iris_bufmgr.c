@@ -638,13 +638,103 @@ bo_calloc(void)
    return bo;
 }
 
+#ifdef __APPLE__
+struct nmx_drm_mmap {
+   uint64_t offset;
+   uint64_t size;
+   uint32_t prot;
+   uint32_t flags;
+   uint64_t addr;
+};
+struct nmx_drm_munmap {
+   uint64_t addr;
+   uint64_t size;
+};
+#define NMX_DRM_IOCTL_MMAP _IOWR('N', 0x40, struct nmx_drm_mmap)
+#define NMX_DRM_IOCTL_MUNMAP _IOW('N', 0x41, struct nmx_drm_munmap)
+
+/* every map made through a node, so an unmap (which has no fd) goes back through the right one */
+struct iris_nmx_map {
+   void *addr;
+   uint64_t size;
+   int fd;
+   struct iris_nmx_map *next;
+};
+static struct iris_nmx_map *iris_nmx_maps;
+static simple_mtx_t iris_nmx_maps_lock = SIMPLE_MTX_INITIALIZER;
+
+void *
+iris_nmx_mmap(int fd, uint64_t mmap_offset, uint64_t size)
+{
+   struct nmx_drm_mmap req = {
+      .offset = mmap_offset,
+      .size = size,
+      .prot = PROT_READ | PROT_WRITE,
+   };
+   if (intel_ioctl(fd, NMX_DRM_IOCTL_MMAP, &req) != 0) {
+      if (errno == ENOTTY)   /* not a NullMoth node (drm-shim interposes mmap itself) */
+         return mmap(NULL, size, PROT_READ | PROT_WRITE, MAP_SHARED, fd, mmap_offset);
+      fprintf(stderr, "iris: NMX_DRM_IOCTL_MMAP of %llu bytes at offset 0x%llx failed: %s\n",
+              (unsigned long long)size, (unsigned long long)mmap_offset, strerror(errno));
+      return MAP_FAILED;
+   }
+   struct iris_nmx_map *m = malloc(sizeof(*m));
+   if (m == NULL) {
+      struct nmx_drm_munmap un = { req.addr, req.size };
+      intel_ioctl(fd, NMX_DRM_IOCTL_MUNMAP, &un);
+      errno = ENOMEM;
+      return MAP_FAILED;
+   }
+   m->addr = (void *)(uintptr_t)req.addr;
+   m->size = req.size;
+   m->fd = fd;
+   simple_mtx_lock(&iris_nmx_maps_lock);
+   m->next = iris_nmx_maps;
+   iris_nmx_maps = m;
+   simple_mtx_unlock(&iris_nmx_maps_lock);
+   return m->addr;
+}
+
+bool
+iris_nmx_munmap(void *addr)
+{
+   struct iris_nmx_map *m = NULL;
+   simple_mtx_lock(&iris_nmx_maps_lock);
+   for (struct iris_nmx_map **pp = &iris_nmx_maps; *pp; pp = &(*pp)->next) {
+      if ((*pp)->addr == addr) {
+         m = *pp;
+         *pp = m->next;
+         break;
+      }
+   }
+   simple_mtx_unlock(&iris_nmx_maps_lock);
+   if (m == NULL)
+      return false;
+   struct nmx_drm_munmap un = { (uintptr_t)m->addr, m->size };
+   intel_ioctl(m->fd, NMX_DRM_IOCTL_MUNMAP, &un);
+   free(m);
+   return true;
+}
+#endif
+
+/* a CPU map of a GEM object goes back the way it came (on Darwin through NMXGPU) */
+static void
+iris_bo_os_munmap(void *map, size_t size)
+{
+#ifdef __APPLE__
+   if (iris_nmx_munmap(map))
+      return;
+#endif
+   os_munmap(map, size);
+}
+
 static void
 bo_unmap(struct iris_bo *bo)
 {
    assert(iris_bo_is_real(bo));
 
    VG_NOACCESS(bo->real.map, bo->size);
-   os_munmap(bo->real.map, bo->size);
+   iris_bo_os_munmap(bo->real.map, bo->size);
    bo->real.map = NULL;
 }
 
@@ -1822,7 +1912,7 @@ iris_bo_map(struct util_debug_callback *dbg,
 
          if (p_atomic_cmpxchg(&bo->real.map, NULL, map)) {
             VG_NOACCESS(map, bo->size);
-            os_munmap(map, bo->size);
+            iris_bo_os_munmap(map, bo->size);
          }
       }
       assert(bo->real.map);

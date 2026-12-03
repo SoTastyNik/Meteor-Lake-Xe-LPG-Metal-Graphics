@@ -710,4 +710,12 @@ enum iris_madvice {
 void iris_bo_import_sync_state(struct iris_bo *bo, int sync_file_fd);
 struct iris_syncobj *iris_bo_export_sync_state(struct iris_bo *bo);
 
+#ifdef __APPLE__
+/* NullMoth / MateBook 14 (option B1): the DRM node is an IOKit client of NMXGPU and mmap(2) on it maps nothing, so
+ * GEM objects are mapped through its NMX_DRM_IOCTL_MMAP, as ANV's anv_nmx_mmap does (the first iris run on the Mac
+ * crashed zeroing the aux-map table: iris_bo_map had returned NULL). */
+void *iris_nmx_mmap(int fd, uint64_t mmap_offset, uint64_t size);
+bool iris_nmx_munmap(void *addr);
+#endif
+
 #endif /* IRIS_BUFMGR_H */
