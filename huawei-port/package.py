@@ -124,10 +124,16 @@ def main():
     for rel in sorted(sums):
         if rel.startswith('Library/GPUBundles/nvmtl/') and not rel.endswith(('/libvulkan_intel.dylib', '/libdrm.2.dylib')):
             copy_verified(rel, sums, PKG / rel)
+    # v96: where ANV came from is written into the package (Library/NullMoth/mesa-source.txt), and a build that is meant
+    # to carry Mesa built from this tree (NMX_REQUIRE_TREE_MESA=1: the workflow ran its mesa job) fails instead of
+    # quietly taking an older copy - the native path changes ANV itself
+    origin = {}
     for name in ['libvulkan_intel.dylib', 'libdrm.2.dylib']:
         if (MESA / 'nvmtl' / name).is_file():
             shutil.copy2(MESA / 'nvmtl' / name, nvmtl / name)
+            origin[name] = f"built from this tree, commit {os.environ.get('GITHUB_SHA', 'unknown')[:12]}, run {os.environ.get('GITHUB_RUN_ID', '?')}"
             continue
+        assert os.environ.get('NMX_REQUIRE_TREE_MESA') != '1', f'{name}: the mesa job built nothing - refusing an older copy'
         # 2026-11-30: the Mesa artifact of mesa_run expired (14 days) and Mesa cannot be rebuilt here (no macOS arm64
         # runners): the same ANV and libdrm come from the earlier package (workflow input llvm_run)
         if prev and Path(prev).exists():
@@ -135,6 +141,7 @@ def main():
                 member = next(m for m in t.getmembers() if m.name.endswith('/Library/GPUBundles/nvmtl/' + name))
                 (nvmtl / name).write_bytes(t.extractfile(member).read())
             print(f'{name} taken from the earlier package {prev}')
+            origin[name] = f'taken from the earlier package (workflow input llvm_run)'
             continue
         # the durable copy: release mesa-anv-1 of this fork (the v87/v88 build, ad-hoc signed; re-signed below)
         with urllib.request.urlopen(MESA_RELEASE + name) as r:
@@ -142,6 +149,9 @@ def main():
         assert hashlib.sha256(data).hexdigest() == MESA_SHA[name], f'{name} from the release does not match'
         (nvmtl / name).write_bytes(data)
         print(f'{name} taken from the release mesa-anv-1')
+        origin[name] = 'taken from the release mesa-anv-1'
+    (lib / 'NullMoth').mkdir(parents=True, exist_ok=True)
+    (lib / 'NullMoth/mesa-source.txt').write_text(''.join(f'{k}: {v}\n' for k, v in origin.items()))
     copy_verified('Library/GPUBundles/nvmtl-allow.txt', sums, lib / 'GPUBundles/nvmtl-allow.txt')
 
     # Firmware (GuC 70.53.0 / HuC 8.5.4 / DMC 2.23 / GSC 102.1.15.1926: same Meteor Lake firmware Linux loads on this laptop)

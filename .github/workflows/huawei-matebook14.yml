@@ -14,6 +14,10 @@ on:
         description: 'Take air-runtime/libLLVM.dylib from the package of this run id (NullMoth removed its v2.0.2 release)'
         required: false
         default: ''
+      probe:
+        description: 'Only probe what a macos-15-intel runner offers for building Mesa natively (yes = nothing else runs)'
+        required: false
+        default: ''
   push:
     branches: [huawei-matebook14-7d55]
     paths-ignore: ['**.md', 'huawei-port/README-RU.txt', 'huawei-port/efi/**', 'huawei-port/acpi-tables/**', '.github/workflows/huawei-efi-tools.yml', 'huawei-port/wifi/**', '.github/workflows/huawei-wifi.yml', '.github/workflows/huawei-bt.yml', 'huawei-port/trace/**', '.github/workflows/huawei-trace.yml']
@@ -25,8 +29,30 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # 2026-12-03: the arm64 runners the mesa job needs are capacity-starved (twice "not acquired by Runner of type
+  # hosted" after 15 minutes); probe whether an Intel runner can build Mesa natively (mesa_clc: LLVM, clang, LLVMSPIRVLib)
+  probe:
+    if: ${{ inputs.probe == 'yes' }}
+    runs-on: macos-15-intel
+    timeout-minutes: 45
+    steps:
+      - run: |
+          uname -m; sw_vers; brew --version
+          echo '--- preinstalled LLVM/clang/SPIR-V in Homebrew'
+          ls "$(brew --prefix)/opt" | grep -i -E 'llvm|clang|spirv|glslang' || true
+          for f in llvm llvm@18 llvm@19 llvm@20 llvm@21 spirv-llvm-translator spirv-tools glslang; do
+            echo "--- $f"; brew info --json=v2 "$f" 2>/dev/null | python3 -c 'import json,sys; d=json.load(sys.stdin)["formulae"]; [print(x["name"], x["versions"]["stable"], "bottles:", sorted(x.get("bottle",{}).get("stable",{}).get("files",{})), "deps:", x.get("dependencies")) for x in d]' || echo "no formula"
+          done
+      - run: |
+          set -x
+          time brew install llvm@20 || true
+          time brew install spirv-llvm-translator spirv-tools glslang || true
+          brew list --versions | grep -i -E 'llvm|spirv|glslang' || true
+          "$(brew --prefix llvm@20)/bin/llvm-config" --version || true
+          ls "$(brew --prefix spirv-llvm-translator)/lib/pkgconfig" || true
+          cat "$(brew --prefix spirv-llvm-translator)/lib/pkgconfig/"*.pc || true
   kernel:
-    if: ${{ !inputs.artifacts_run }}
+    if: ${{ !inputs.artifacts_run && inputs.probe != 'yes' }}
     runs-on: macos-15-intel
     timeout-minutes: 90
     steps:
@@ -41,7 +67,7 @@ jobs:
           retention-days: 14
 
   desktop:
-    if: ${{ !inputs.artifacts_run }}
+    if: ${{ !inputs.artifacts_run && inputs.probe != 'yes' }}
     runs-on: macos-15-intel
     timeout-minutes: 90
     steps:
@@ -59,7 +85,7 @@ jobs:
           retention-days: 14
 
   mesa:
-    if: ${{ !inputs.artifacts_run && !inputs.mesa_run }}
+    if: ${{ !inputs.artifacts_run && !inputs.mesa_run && inputs.probe != 'yes' }}
     runs-on: macos-15
     timeout-minutes: 120
     steps:
@@ -78,7 +104,7 @@ jobs:
           retention-days: 14
 
   wifi:
-    if: ${{ !inputs.artifacts_run }}
+    if: ${{ !inputs.artifacts_run && inputs.probe != 'yes' }}
     runs-on: macos-15-intel
     timeout-minutes: 60
     steps:
@@ -99,7 +125,9 @@ jobs:
 
   package:
     needs: [kernel, desktop, mesa]
-    if: ${{ !cancelled() && !contains(needs.*.result, 'failure') }}
+    # v96: without mesa_run the package needs this run's Mesa (a mesa job left without a runner was cancelled and the
+    # package went out with the older ANV)
+    if: ${{ !cancelled() && inputs.probe != 'yes' && !contains(needs.*.result, 'failure') && (inputs.mesa_run || inputs.artifacts_run || needs.mesa.result == 'success') }}
     runs-on: macos-15-intel
     timeout-minutes: 30
     steps:
@@ -133,6 +161,7 @@ jobs:
       - run: python3 huawei-port/package.py out/kernel out/desktop out/mesa out/Huawei-MateBook14-Graphics
         env:
           NMX_PREV_PACKAGE: ${{ inputs.llvm_run && 'out/llvm-prev/Huawei-MateBook14-Graphics.tar.gz' || '' }}
+          NMX_REQUIRE_TREE_MESA: ${{ (inputs.mesa_run || inputs.artifacts_run) && '0' || '1' }}
       - uses: actions/upload-artifact@v4
         with:
           name: Huawei-MateBook14-Graphics
