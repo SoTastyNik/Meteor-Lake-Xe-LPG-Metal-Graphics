@@ -255,3 +255,8 @@ if with_torx
   subdir('frontends/torx')
   subdir('targets/torx')
 endif
+
+# NullMoth / MateBook 14 (option B1): the Metal plugin's future Gallium backend on iris (no frontend, no pipe-loader)
+if with_gallium_iris and host_machine.system() == 'darwin'
+  subdir('targets/nmxi')
+endif

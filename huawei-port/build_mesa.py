@@ -166,11 +166,31 @@ def iris_probe(cross, env):
                            '-Dgallium-va=disabled', '-Dgallium-rusticl=false', '-Dgallium-extra-hud=false',
                            '-Dtools=', '-Dbuild-tests=false', '-Dxmlconfig=disabled', '-Dexpat=disabled', '-Dzstd=disabled',
                            '-Dvalgrind=disabled', '-Dlibunwind=disabled', '-Dlmsensors=disabled', '-Dspirv-tools=disabled'], env)
-        # -k 0: every file that does not compile on macOS shows up in one run
-        run('iris-build', ['ninja', '-k', '0', '-C', str(WORK / 'iris'), 'src/gallium/drivers/iris/libiris.a'], env)
-        lib = WORK / 'iris/src/gallium/drivers/iris/libiris.a'
-        status.write_text(f'iris built: {lib.stat().st_size} bytes\n')
-        print('iris (Gallium) built from this tree as a static library')
+        # -k 0: every file that does not compile on macOS shows up in one run. The whole tree: iris, its per-GPU-generation
+        # libraries, and the stage 1 skeleton src/gallium/targets/nmxi (libnmx_iris + nmxi-test), whose link shows any
+        # symbol iris needs that macOS lacks
+        run('iris-build', ['ninja', '-k', '0', '-C', str(WORK / 'iris')], env)
+        out = OUT / 'nmxi'
+        out.mkdir(exist_ok=True)
+        lib, test = out / 'libnmx_iris.dylib', out / 'nmxi-test'
+        shutil.copy2((WORK / 'iris/src/gallium/targets/nmxi/libnmx_iris.dylib').resolve(), lib)
+        shutil.copy2(WORK / 'iris/src/gallium/targets/nmxi/nmxi-test', test)
+        # run from one folder on the Mac; libdrm is the one ANV uses (/Library/GPUBundles/nvmtl)
+        subprocess.run(['install_name_tool', '-id', '@loader_path/libnmx_iris.dylib', str(lib)], check=True)
+        for dep in subprocess.check_output(['otool', '-L', str(lib)], text=True).splitlines()[1:]:
+            d = dep.strip().split(' (')[0]
+            if d.endswith('libdrm.2.dylib'):
+                subprocess.run(['install_name_tool', '-change', d, '/Library/GPUBundles/nvmtl/libdrm.2.dylib', str(lib)], check=True)
+        for dep in subprocess.check_output(['otool', '-L', str(test)], text=True).splitlines()[1:]:
+            d = dep.strip().split(' (')[0]
+            if d.endswith('libnmx_iris.dylib'):
+                subprocess.run(['install_name_tool', '-change', d, '@executable_path/libnmx_iris.dylib', str(test)], check=True)
+        deps = subprocess.check_output(['otool', '-L', str(lib), str(test)], text=True)
+        (LOGS / 'nmxi-deps.txt').write_text(deps)
+        for f in (lib, test):
+            subprocess.run(['codesign', '--force', '--sign', '-', '--timestamp=none', str(f)], check=True)
+        status.write_text(f'iris built, stage 1 skeleton linked: libnmx_iris.dylib {lib.stat().st_size} bytes, nmxi-test\n{deps}')
+        print('iris (Gallium) built from this tree; libnmx_iris + nmxi-test linked')
     except SystemExit as e:
         log = LOGS / 'iris-build.log'
         errs = [l for l in log.read_text(errors='replace').splitlines() if 'error:' in l] if log.exists() else []
