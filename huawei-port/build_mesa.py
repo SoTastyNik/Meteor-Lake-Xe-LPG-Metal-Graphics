@@ -149,6 +149,33 @@ needs_exe_wrapper = {'true' if host == 'arm64' else 'false'}
     (OUT / 'SHA256SUMS.txt').write_text(''.join(f'{hashlib.sha256(p.read_bytes()).hexdigest()}  nvmtl/{p.name}\n'
                                                 for p in sorted(out.iterdir())))
     print('ANV + libdrm built for x86_64')
+    iris_probe(cross, env)
+
+
+def iris_probe(cross, env):
+    # Option B1 (2026-12-03): the Gallium iris driver from this tree, as a static library only - nothing of it ships
+    # yet. A separate build directory, so ANV above is untouched; a failure is recorded, not fatal: logs/iris-*.log
+    # and iris-status.txt next to ANV tell what has to be ported to macOS.
+    status = OUT / 'iris-status.txt'
+    try:
+        run('iris-setup', ['meson', 'setup', str(WORK / 'iris'), 'mesa', '--cross-file', str(cross), '--prefix', str(PREFIX),
+                           '--buildtype=release', '-Dvulkan-drivers=', '-Dgallium-drivers=iris', '-Dplatforms=',
+                           '-Dopengl=false', '-Dgles1=disabled', '-Dgles2=disabled', '-Degl=disabled', '-Dglx=disabled',
+                           '-Dgbm=disabled', '-Dglvnd=disabled', '-Dllvm=disabled', '-Dmesa-clc=system',
+                           '-Dmicrosoft-clc=disabled', '-Dintel-rt=disabled', '-Dvideo-codecs=', '-Dvulkan-layers=',
+                           '-Dgallium-va=disabled', '-Dgallium-rusticl=false', '-Dgallium-extra-hud=false',
+                           '-Dtools=', '-Dbuild-tests=false', '-Dxmlconfig=disabled', '-Dexpat=disabled', '-Dzstd=disabled',
+                           '-Dvalgrind=disabled', '-Dlibunwind=disabled', '-Dlmsensors=disabled', '-Dspirv-tools=disabled'], env)
+        # -k 0: every file that does not compile on macOS shows up in one run
+        run('iris-build', ['ninja', '-k', '0', '-C', str(WORK / 'iris'), 'src/gallium/drivers/iris/libiris.a'], env)
+        lib = WORK / 'iris/src/gallium/drivers/iris/libiris.a'
+        status.write_text(f'iris built: {lib.stat().st_size} bytes\n')
+        print('iris (Gallium) built from this tree as a static library')
+    except SystemExit as e:
+        log = LOGS / 'iris-build.log'
+        errs = [l for l in log.read_text(errors='replace').splitlines() if 'error:' in l] if log.exists() else []
+        status.write_text(f'iris NOT built: {e}\n{len(errs)} compiler errors\n' + '\n'.join(errs[:300]) + '\n')
+        print(f'iris NOT built ({e}); {len(errs)} compiler errors, see iris-status.txt')
 
 
 if __name__ == '__main__':
