@@ -991,6 +991,15 @@ flags_to_heap(struct iris_bufmgr *bufmgr, enum bo_alloc_flags flags)
       assert(!devinfo->has_llc);
       assert(!(flags & BO_ALLOC_LMEM));
 
+#ifdef __APPLE__
+      /* NullMoth / MateBook 14 (option B1): every BO is snooped, as VedCloud's ANV does on this port
+       * (anv_device.c: cached_coherent for everything without VRAM). The first iris run on the Mac hung its first
+       * batch on rcs0, ccs0 and bcs0 alike: with the default uncached (non-snooped, write-combined) heap the GPU
+       * did not see what the CPU had written through NMXGPU's mapping. */
+      if (!(flags & BO_ALLOC_COMPRESSED))
+         return IRIS_HEAP_SYSTEM_MEMORY_CACHED_COHERENT;
+#endif
+
       if (flags & BO_ALLOC_COMPRESSED) {
          if (flags & BO_ALLOC_SCANOUT)
             return IRIS_HEAP_SYSTEM_MEMORY_UNCACHED_COMPRESSED_SCANOUT;
@@ -2887,6 +2896,11 @@ const struct intel_device_info_pat_entry *
 iris_heap_to_pat_entry(const struct intel_device_info *devinfo,
                        enum iris_heap heap, bool scanout)
 {
+#ifdef __APPLE__
+   /* NullMoth: coherent everywhere, scanout included (see flags_to_heap) */
+   if (heap == IRIS_HEAP_SYSTEM_MEMORY_CACHED_COHERENT)
+      return &devinfo->pat.cached_coherent;
+#endif
    if (scanout && !iris_heap_is_compressed(heap)) {
          return &devinfo->pat.scanout;
    }
