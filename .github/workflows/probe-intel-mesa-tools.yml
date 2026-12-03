@@ -1,0 +1,25 @@
+name: probe-intel-mesa-tools
+# What a macos-15-intel runner offers for building Mesa natively (mesa_clc needs LLVM + clang + LLVMSPIRVLib):
+# the arm64 runners the mesa job used are capacity-starved ("not acquired by Runner of type hosted").
+on:
+  workflow_dispatch:
+jobs:
+  probe:
+    runs-on: macos-15-intel
+    timeout-minutes: 40
+    steps:
+      - run: |
+          uname -m; sw_vers; brew --version
+          echo '--- preinstalled LLVM/clang/SPIR-V in Homebrew'
+          ls "$(brew --prefix)/opt" | grep -i -E 'llvm|clang|spirv|glslang' || true
+          for f in llvm llvm@18 llvm@19 llvm@20 llvm@21 spirv-llvm-translator spirv-tools glslang; do
+            echo "--- $f"; brew info --json=v2 "$f" 2>/dev/null | python3 -c 'import json,sys; d=json.load(sys.stdin)["formulae"]; [print(x["name"], x["versions"]["stable"], "bottle for this macOS:", any(k.startswith(("sequoia","sonoma")) and not k.startswith("arm64") for k in x.get("bottle",{}).get("stable",{}).get("files",{})), "deps:", x.get("dependencies")) for x in d]' || echo "no formula"
+          done
+      - name: time a bottle install of llvm@20 and spirv-llvm-translator
+        run: |
+          set -x
+          time brew install llvm@20 || true
+          time brew install spirv-llvm-translator || true
+          brew list --versions | grep -i -E 'llvm|spirv' || true
+          ls "$(brew --prefix llvm@20)/lib/pkgconfig" "$(brew --prefix spirv-llvm-translator 2>/dev/null)/lib/pkgconfig" 2>/dev/null || true
+          "$(brew --prefix llvm@20)/bin/llvm-config" --version --libs --shared-mode 2>/dev/null | head -3 || true
