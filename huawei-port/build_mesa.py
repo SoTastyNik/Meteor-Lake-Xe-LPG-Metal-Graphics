@@ -49,7 +49,7 @@ def native_tools(brew, env):
                       '-Dvulkan-drivers=', '-Dgallium-drivers=', '-Dplatforms=', '-Dopengl=false', '-Dgles1=disabled',
                       '-Dgles2=disabled', '-Degl=disabled', '-Dglx=disabled', '-Dgbm=disabled', '-Dglvnd=disabled',
                       '-Dllvm=enabled', '-Dshared-llvm=enabled', '-Dmesa-clc=enabled', '-Dinstall-mesa-clc=true',
-                      '-Dprecomp-compiler=disabled', '-Dmicrosoft-clc=disabled', '-Dspirv-tools=enabled', '-Dtools=',
+                      '-Dprecomp-compiler=auto', '-Dmicrosoft-clc=disabled', '-Dspirv-tools=enabled', '-Dtools=',
                       '-Dbuild-tests=false', '-Dxmlconfig=disabled', '-Dexpat=disabled', '-Dzstd=disabled',
                       '-Dvalgrind=disabled', '-Dlibunwind=disabled', '-Dlmsensors=disabled', '-Dvideo-codecs=',
                       '-Dvulkan-layers='], tenv)
