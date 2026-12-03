@@ -15,7 +15,7 @@
 #include "util/driconf.h"
 #include "util/macros.h"
 #include "util/os_time.h"
-#include "util/u_box.h"
+#include "util/box.h"
 #include "util/u_inlines.h"
 #include "util/xmlconfig.h"
 #include "iris/drm/iris_drm_public.h"

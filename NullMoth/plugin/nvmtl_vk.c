@@ -5536,7 +5536,12 @@ static void nvmtl_cmp_census(const nvk_image *img)
        VK_EXT_image_compression_control (v96: "no compression query") */
     typedef int (*aux_fn)(VkImage, uint64_t *);
     static aux_fn anv_aux; static int tried;
-    if (!tried) { tried = 1; anv_aux = (aux_fn)dlsym(RTLD_DEFAULT, "nmx_anv_image_aux"); }
+    if (!tried) { tried = 1;
+        /* v97_1: the Vulkan loader opens the ICD RTLD_LOCAL, so RTLD_DEFAULT does not see it (v97: "ANV aux ?");
+           take the already-loaded image by its path (RTLD_NOLOAD: never a second copy) */
+        void *h = dlopen("/Library/GPUBundles/nvmtl/libvulkan_intel.dylib", RTLD_NOW | RTLD_NOLOAD);
+        anv_aux = (aux_fn)(h ? dlsym(h, "nmx_anv_image_aux") : dlsym(RTLD_DEFAULT, "nmx_anv_image_aux"));
+        static int said; if (!said++) syslog(LOG_ERR, "NullMoth: v97 compression census: ANV %s", anv_aux ? "answers per image" : "has no nmx_anv_image_aux"); }
     int comp = -1, aux = -1; uint64_t islu = 0;
     if (anv_aux && img->img) {
         aux = anv_aux((VkImage)img->img, &islu);
