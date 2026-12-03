@@ -4,15 +4,36 @@
  * Exit 0 and "PASS" when the read-back pixel is the colour asked for.
  * SPDX-License-Identifier: MIT
  */
+#include <execinfo.h>
 #include <fcntl.h>
+#include <signal.h>
 #include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
 #include <unistd.h>
 
 #include "nmxi.h"
 
+/* a crash prints its signal and stack to stderr before dying, so it reaches result.txt */
+static void
+on_crash(int sig)
+{
+   char msg[64];
+   int len = snprintf(msg, sizeof msg, "CRASH: signal %d (%s)\n", sig, strsignal(sig));
+   write(2, msg, len > 0 ? (size_t)len : 0);
+   void *frames[64];
+   backtrace_symbols_fd(frames, backtrace(frames, 64), 2);
+   signal(sig, SIG_DFL);
+   raise(sig);
+}
+
 int
 main(int argc, char **argv)
 {
+   setvbuf(stdout, NULL, _IONBF, 0);
+   setvbuf(stderr, NULL, _IONBF, 0);
+   signal(SIGSEGV, on_crash); signal(SIGBUS, on_crash); signal(SIGABRT, on_crash); signal(SIGILL, on_crash);
+   signal(SIGFPE, on_crash); signal(SIGTRAP, on_crash);
    const char *node = argc > 1 ? argv[1] : "/dev/dri/renderD128";
    int fd = open(node, O_RDWR | O_CLOEXEC);
    if (fd < 0) {

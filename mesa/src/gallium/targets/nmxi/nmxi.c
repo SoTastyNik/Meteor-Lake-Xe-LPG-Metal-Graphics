@@ -5,6 +5,7 @@
  */
 #include "nmxi.h"
 
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
@@ -21,6 +22,8 @@
 #include "iris/drm/iris_drm_public.h"
 
 #define NMXI_EXPORT __attribute__((visibility("default")))
+/* every step on stderr (unbuffered): v97_1's first run on the Mac crashed before any buffered output reached the file */
+#define STEP(...) fprintf(stderr, "nmxi: " __VA_ARGS__)
 
 static const driOptionDescription nmxi_driconf[] = {
 #include "pipe-loader/driinfo_gallium.h"
@@ -39,12 +42,18 @@ nmxi_open(int drm_fd)
    struct nmxi *n = calloc(1, sizeof(*n));
    if (!n)
       return NULL;
+   STEP("driconf: %u options\n", (unsigned)ARRAY_SIZE(nmxi_driconf));
    driParseOptionInfo(&n->info, nmxi_driconf, ARRAY_SIZE(nmxi_driconf));
    driParseConfigFiles(&n->options, &n->info, &(driConfigFileParseParams) { .driverName = "iris" });
    const struct pipe_screen_config config = { .options = &n->options, .options_info = &n->info };
+   STEP("iris_drm_screen_create(fd %d)\n", drm_fd);
    n->screen = iris_drm_screen_create(drm_fd, &config);
-   if (n->screen)
+   STEP("screen %p\n", (void *)n->screen);
+   if (n->screen) {
+      STEP("context_create\n");
       n->ctx = n->screen->context_create(n->screen, NULL, 0);
+      STEP("context %p\n", (void *)n->ctx);
+   }
    if (!n->ctx) {
       nmxi_close(n);
       return NULL;
@@ -70,6 +79,7 @@ nmxi_clear_test(struct nmxi *n, unsigned w, unsigned h, const float rgba[4], uin
       .bind = PIPE_BIND_RENDER_TARGET | PIPE_BIND_SAMPLER_VIEW,
       .usage = PIPE_USAGE_DEFAULT,
    };
+   STEP("resource_create %ux%u\n", w, h);
    struct pipe_resource *res = n->screen->resource_create(n->screen, &templ);
    if (!res)
       return -2;
@@ -82,7 +92,9 @@ nmxi_clear_test(struct nmxi *n, unsigned w, unsigned h, const float rgba[4], uin
    }
    struct pipe_box box;
    u_box_2d(0, 0, w, h, &box);
+   STEP("clear_texture\n");
    n->ctx->clear_texture(n->ctx, res, 0, &box, packed);
+   STEP("flush\n");
 
    struct pipe_fence_handle *fence = NULL;
    const int64_t t0 = os_time_get_nano();
@@ -99,6 +111,7 @@ nmxi_clear_test(struct nmxi *n, unsigned w, unsigned h, const float rgba[4], uin
    struct pipe_transfer *xfer = NULL;
    struct pipe_box one;
    u_box_2d(w / 2, h / 2, 1, 1, &one);
+   STEP("fence %s, texture_map\n", done ? "signalled" : "NOT signalled");
    const uint8_t *p = n->ctx->texture_map(n->ctx, res, 0, PIPE_MAP_READ, &one, &xfer);
    if (!p) {
       pipe_resource_reference(&res, NULL);
