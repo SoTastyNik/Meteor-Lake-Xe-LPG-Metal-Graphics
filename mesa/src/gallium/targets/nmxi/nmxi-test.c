@@ -56,6 +56,15 @@ main(int argc, char **argv)
       printf("clear 2880x1920 #%d: rc %d, pixel 0x%08X, flush to signal %.3f ms\n", i, rc, px, ns / 1e6);
       bad |= rc != 0 || px != 0xFF4080BFu;
    }
+   /* stage 2: the draw path (vertex buffer, shaders compiled through NIR by brw, sampler, render target) */
+   for (int i = 0; i < 3; i++) {
+      unsigned badpx = ~0u;
+      uint64_t ns = 0;
+      int rc = nmxi_draw_test(n, 256, 256, &badpx, &ns);
+      printf("draw textured quad 256x256 #%d: rc %d, wrong pixels %u of %u, flush to signal %.3f ms\n", i, rc, badpx,
+             256u * 254u, ns / 1e6);
+      bad |= rc != 0 || badpx != 0;
+   }
    nmxi_close(n);
    close(fd);
    printf("%s\n", bad ? "FAIL" : "PASS");

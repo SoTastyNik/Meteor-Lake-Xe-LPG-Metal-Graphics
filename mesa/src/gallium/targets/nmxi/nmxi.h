@@ -21,6 +21,11 @@ const char *nmxi_device_name(struct nmxi *n);
 /* Clears a w x h BGRA8 render target to rgba on the GPU, waits for it and reads back the centre pixel as 0xAARRGGBB.
  * gpu_wait_ns: from the flush to the fence signalling. 0 on success, a negative step number on failure. */
 int nmxi_clear_test(struct nmxi *n, unsigned w, unsigned h, const float rgba[4], uint32_t *pixel, uint64_t *gpu_wait_ns);
+/* Stage 2: the draw path. A 2x1 texture (left texel red, right blue) drawn onto a w x h BGRA8 target as a textured
+ * quad (Gallium's pass-through vertex shader and texturing fragment shader, compiled through NIR by brw), read back
+ * whole. bad_pixels: pixels that are not red left of the middle or blue right of it (one column at the seam is not
+ * checked). 0 on success, a negative step number on failure. */
+int nmxi_draw_test(struct nmxi *n, unsigned w, unsigned h, unsigned *bad_pixels, uint64_t *gpu_wait_ns);
 void nmxi_close(struct nmxi *n);
 
 #ifdef __cplusplus
