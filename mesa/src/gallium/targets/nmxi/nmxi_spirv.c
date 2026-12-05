@@ -28,6 +28,7 @@
 #include "compiler/nir/nir_builder.h"
 #include "compiler/spirv/nir_spirv.h"
 #include "compiler/glsl_types.h"
+#include "util/os_time.h"
 
 #define NMXI_EXPORT __attribute__((visibility("default")))
 
@@ -315,7 +316,15 @@ nmxi_compile_spirv(struct nmxi *n, const uint32_t *words, size_t nwords, int whi
       glsl_type_singleton_decref();
       return -3;
    }
-   /* deleting it waits for the background compile iris started at create time; a failed compile prints there */
+   /* iris compiles on a background queue at create time, and deleting the state does not wait for that job (the
+    * first run of this test freed shaders under the compiler): wait until it is done, and time it */
+   const int64_t t0 = os_time_get_nano();
+   if (screen->is_parallel_shader_compilation_finished)
+      while (!screen->is_parallel_shader_compilation_finished(screen, cso, stage))
+         os_time_sleep(50);
+   const size_t used = strlen(info);
+   if (used < infolen)
+      snprintf(info + used, infolen - used, ", compiled in %.1f ms", (os_time_get_nano() - t0) / 1e6);
    if (stage == MESA_SHADER_COMPUTE)
       ctx->delete_compute_state(ctx, cso);
    else if (stage == MESA_SHADER_VERTEX)
