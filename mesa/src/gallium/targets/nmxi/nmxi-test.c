@@ -14,6 +14,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
+#include <sys/wait.h>
 
 #include "nmxi.h"
 
@@ -30,12 +31,85 @@ on_crash(int sig)
    raise(sig);
 }
 
-/* stage 3: every SPIR-V module the Metal plugin cached (<sha>.<stage>.<tag>.c3.spv) through iris */
+/* stage 3: every SPIR-V module the Metal plugin cached (<sha>.<stage>.<tag>.c3.spv) through iris.
+ * Each module compiles in a child process of its own: the first run on the Mac crashed inside brw (the post-RA
+ * scheduler) on the very first fragment shader, which ended the whole census. A crash or a failure now costs that one
+ * module; the first crash is run once more with INTEL_DEBUG for its stage, its log and the module itself saved next
+ * to this program for analysis. */
+static const char *const kStage[3] = { ".vertex.", ".fragment.", ".kernel." };
+
 static int
-spv_dirs(struct nmxi *n, int count, char **dirs)
+spv_child(const char *path, int which, const char *err_path, const char *intel_debug)
 {
-   static const char *const kStage[3] = { ".vertex.", ".fragment.", ".kernel." };
-   unsigned ok[3] = { 0 }, failed[3] = { 0 }, skipped = 0;
+   if (intel_debug)
+      setenv("INTEL_DEBUG", intel_debug, 1);
+   setenv("NMXI_QUIET", "1", 1);
+   if (err_path && !freopen(err_path, "w", stderr))
+      return 2;
+   setvbuf(stderr, NULL, _IONBF, 0);
+   FILE *f = fopen(path, "rb");
+   if (!f)
+      return 3;
+   fseek(f, 0, SEEK_END);
+   const long size = ftell(f);
+   fseek(f, 0, SEEK_SET);
+   uint32_t *words = size > 0 && size % 4 == 0 ? malloc((size_t)size) : NULL;
+   const bool read_all = words && fread(words, 1, (size_t)size, f) == (size_t)size;
+   fclose(f);
+   if (!read_all)
+      return 3;
+   int fd = open("/dev/dri/renderD128", O_RDWR | O_CLOEXEC);
+   struct nmxi *n = fd >= 0 ? nmxi_open(fd) : NULL;
+   if (!n)
+      return 1;
+   char info[512];
+   const int rc = nmxi_compile_spirv(n, words, (size_t)size / 4, which, info, sizeof info);
+   printf("%s", info);
+   fflush(stdout);
+   nmxi_close(n);
+   close(fd);
+   return rc ? 10 - rc : 0;   /* -1 -> 11, -2 -> 12 ... */
+}
+
+/* the child's stderr: the lines that are not the skeleton's own step trace, at most max */
+static void
+print_err(const char *err_path, int max)
+{
+   FILE *f = fopen(err_path, "r");
+   if (!f)
+      return;
+   char line[512];
+   while (max > 0 && fgets(line, sizeof line, f)) {
+      if (!strncmp(line, "nmxi: ", 6))
+         continue;
+      printf("      | %s", line);
+      max--;
+   }
+   fclose(f);
+}
+
+static void
+copy_file(const char *from, const char *to)
+{
+   FILE *in = fopen(from, "rb"), *out = fopen(to, "wb");
+   if (in && out) {
+      char buf[65536];
+      size_t k;
+      while ((k = fread(buf, 1, sizeof buf, in)) > 0)
+         fwrite(buf, 1, k, out);
+   }
+   if (in)
+      fclose(in);
+   if (out)
+      fclose(out);
+}
+
+static int
+spv_dirs(const char *self_dir, int count, char **dirs)
+{
+   unsigned ok[3] = { 0 }, failed[3] = { 0 }, crashed[3] = { 0 }, skipped = 0;
+   bool analysed = false;
+   const char *err_path = "/tmp/nmxi-child.err";
    for (int d = 0; d < count; d++) {
       DIR *dh = opendir(dirs[d]);
       if (!dh) {
@@ -58,37 +132,61 @@ spv_dirs(struct nmxi *n, int count, char **dirs)
          }
          char path[2048];
          snprintf(path, sizeof path, "%s/%s", dirs[d], e->d_name);
-         FILE *f = fopen(path, "rb");
-         if (!f)
+         int pipefd[2];
+         if (pipe(pipefd))
             continue;
-         fseek(f, 0, SEEK_END);
-         const long size = ftell(f);
-         fseek(f, 0, SEEK_SET);
-         uint32_t *words = size > 0 && size % 4 == 0 ? malloc((size_t)size) : NULL;
-         const bool read = words && fread(words, 1, (size_t)size, f) == (size_t)size;
-         fclose(f);
-         if (!read) {
-            free(words);
-            skipped++;
-            continue;
+         const pid_t pid = fork();
+         if (pid == 0) {
+            close(pipefd[0]);
+            dup2(pipefd[1], 1);
+            _exit(spv_child(path, which, err_path, NULL));
          }
-         char info[512];
-         const int rc = nmxi_compile_spirv(n, words, (size_t)size / 4, which, info, sizeof info);
-         free(words);
-         printf("%s %-8s %.16s: %s%s\n", rc ? "FAIL" : "ok  ", kStage[which] + 1, e->d_name, info,
-                rc ? "" : "");
-         if (rc) {
-            printf("      rc %d\n", rc);
+         close(pipefd[1]);
+         char info[600] = "";
+         ssize_t got = 0, r;
+         while ((r = read(pipefd[0], info + got, sizeof info - 1 - (size_t)got)) > 0)
+            got += r;
+         info[got > 0 ? got : 0] = 0;
+         close(pipefd[0]);
+         int status = 0;
+         waitpid(pid, &status, 0);
+         if (WIFSIGNALED(status)) {
+            crashed[which]++;
+            printf("CRASH %-8s %.24s: signal %d %s\n", kStage[which] + 1, e->d_name, WTERMSIG(status), info);
+            print_err(err_path, 6);
+            if (!analysed) {
+               /* once: the same module again with the compiler's own trace, and a copy of it */
+               analysed = true;
+               char log[2048], copy[2048];
+               snprintf(log, sizeof log, "%s/crash1-intel-debug.log", self_dir);
+               snprintf(copy, sizeof copy, "%s/crash1-%s", self_dir, e->d_name);
+               const pid_t again = fork();
+               if (again == 0) {
+                  int devnull = open("/dev/null", O_WRONLY);
+                  dup2(devnull, 1);
+                  _exit(spv_child(path, which, log, which == 0 ? "vs" : which == 1 ? "fs" : "cs"));
+               }
+               int st2 = 0;
+               waitpid(again, &st2, 0);
+               copy_file(path, copy);
+               printf("      first crash: compiler trace in %s, module copied to %s\n", log, copy);
+            }
+         } else if (WEXITSTATUS(status)) {
             failed[which]++;
+            printf("FAIL  %-8s %.24s: exit %d %s\n", kStage[which] + 1, e->d_name, WEXITSTATUS(status), info);
+            print_err(err_path, 8);
          } else {
             ok[which]++;
+            printf("ok    %-8s %.24s: %s\n", kStage[which] + 1, e->d_name, info);
          }
       }
       closedir(dh);
    }
-   printf("SPIR-V through iris: vertex %u ok / %u failed, fragment %u ok / %u failed, kernel %u ok / %u failed, %u other files\n",
-          ok[0], failed[0], ok[1], failed[1], ok[2], failed[2], skipped);
-   return failed[0] + failed[1] + failed[2] || ok[0] + ok[1] + ok[2] == 0;
+   unlink(err_path);
+   printf("SPIR-V through iris: vertex %u ok / %u failed / %u crashed, fragment %u ok / %u failed / %u crashed, "
+          "kernel %u ok / %u failed / %u crashed, %u other files\n",
+          ok[0], failed[0], crashed[0], ok[1], failed[1], crashed[1], ok[2], failed[2], crashed[2], skipped);
+   return failed[0] + failed[1] + failed[2] + crashed[0] + crashed[1] + crashed[2] || ok[0] + ok[1] + ok[2] == 0;
 }
 
 int
@@ -99,16 +197,17 @@ main(int argc, char **argv)
    signal(SIGSEGV, on_crash); signal(SIGBUS, on_crash); signal(SIGABRT, on_crash); signal(SIGILL, on_crash);
    signal(SIGFPE, on_crash); signal(SIGTRAP, on_crash);
    if (argc > 2 && !strcmp(argv[1], "--spv")) {
-      int fd = open("/dev/dri/renderD128", O_RDWR | O_CLOEXEC);
-      struct nmxi *n = fd >= 0 ? nmxi_open(fd) : NULL;
-      if (!n) {
-         fprintf(stderr, "FAIL: iris did not open the GPU\n");
-         return 1;
-      }
-      printf("iris: %s\n", nmxi_device_name(n));
-      const int bad = spv_dirs(n, argc - 2, argv + 2);
-      nmxi_close(n);
-      close(fd);
+      /* the modules compile in child processes: the crash handler stays out of their way */
+      signal(SIGSEGV, SIG_DFL); signal(SIGBUS, SIG_DFL); signal(SIGABRT, SIG_DFL); signal(SIGILL, SIG_DFL);
+      signal(SIGFPE, SIG_DFL); signal(SIGTRAP, SIG_DFL);
+      char self_dir[1024];
+      snprintf(self_dir, sizeof self_dir, "%s", argv[0]);
+      char *slash = strrchr(self_dir, '/');
+      if (slash)
+         *slash = 0;
+      else
+         snprintf(self_dir, sizeof self_dir, ".");
+      const int bad = spv_dirs(self_dir, argc - 2, argv + 2);
       printf("%s\n", bad ? "FAIL" : "PASS");
       return bad;
    }
