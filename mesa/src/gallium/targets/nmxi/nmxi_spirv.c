@@ -240,7 +240,7 @@ nmxi_compile_spirv(struct nmxi *n, const uint32_t *words, size_t nwords, int whi
       .constant_addr_format = nir_address_format_64bit_global,
    };
    glsl_type_singleton_init_or_ref();
-   nir_shader *nir = spirv_to_nir(words, nwords, NULL, 0, stage, entry, &spirv_options, screen->nir_options[stage]);
+   nir_shader *nir = spirv_to_nir(words, nwords, NULL, stage, entry, &spirv_options, screen->nir_options[stage]);
    if (!nir) {
       glsl_type_singleton_decref();
       snprintf(info, infolen, "spirv_to_nir failed (entry %s)", entry);
@@ -251,7 +251,7 @@ nmxi_compile_spirv(struct nmxi *n, const uint32_t *words, size_t nwords, int whi
    NIR_PASS(_, nir, nir_lower_variable_initializers, nir_var_function_temp);
    NIR_PASS(_, nir, nir_lower_returns);
    NIR_PASS(_, nir, nir_inline_functions);
-   NIR_PASS(_, nir, nir_copy_prop);
+   NIR_PASS(_, nir, nir_opt_copy_prop);
    NIR_PASS(_, nir, nir_opt_deref);
    nir_remove_non_entrypoints(nir);
    NIR_PASS(_, nir, nir_lower_variable_initializers, ~nir_var_function_temp);
