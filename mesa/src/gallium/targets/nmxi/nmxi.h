@@ -6,6 +6,7 @@
 #ifndef NMXI_H
 #define NMXI_H
 
+#include <stddef.h>
 #include <stdint.h>
 
 #ifdef __cplusplus
@@ -26,6 +27,10 @@ int nmxi_clear_test(struct nmxi *n, unsigned w, unsigned h, const float rgba[4],
  * whole. bad_pixels: pixels that are not red left of the middle or blue right of it (one column at the seam is not
  * checked). 0 on success, a negative step number on failure. */
 int nmxi_draw_test(struct nmxi *n, unsigned w, unsigned h, unsigned *bad_pixels, uint64_t *gpu_wait_ns);
+/* Stage 3: one SPIR-V module from the Metal plugin's translator (Vulkan binding map, set 0) through spirv_to_nir,
+ * the translator's bindings turned into Gallium slots, and iris (which compiles it with brw). which: 0 vertex,
+ * 1 fragment, 2 kernel. info: the entry point and what it uses. 0 on success, a negative step number on failure. */
+int nmxi_compile_spirv(struct nmxi *n, const uint32_t *words, size_t nwords, int which, char *info, size_t infolen);
 void nmxi_close(struct nmxi *n);
 
 #ifdef __cplusplus

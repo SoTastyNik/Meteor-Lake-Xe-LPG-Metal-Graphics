@@ -300,6 +300,14 @@ out_res:
    return rc;
 }
 
+/* nmxi_spirv.c's way to the context */
+struct pipe_context *nmxi_pipe_context(struct nmxi *n);
+struct pipe_context *
+nmxi_pipe_context(struct nmxi *n)
+{
+   return n ? n->ctx : NULL;
+}
+
 NMXI_EXPORT void
 nmxi_close(struct nmxi *n)
 {

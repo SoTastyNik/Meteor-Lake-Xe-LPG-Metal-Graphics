@@ -1,0 +1,327 @@
+/*
+ * NullMoth / MateBook 14 (option B1), stage 3: the Metal plugin's own shaders on iris.
+ *
+ * The NullMoth translator turns Metal AIR into Vulkan SPIR-V with a fixed binding map in descriptor set 0
+ * (translator/docs/REFLECTION.md): [[buffer(n)]] at binding n (0-31), sampled [[texture(n)]] at 32 + n, [[sampler(n)]]
+ * (and constexpr samplers) at 160 + n, writable [[texture(n)]] at 480 + n, the synthesized buffer address table at 640
+ * and up. iris takes Gallium shaders: buffers, textures, samplers and images by slot number. This file takes such a
+ * SPIR-V module through spirv_to_nir (Vulkan environment, as lavapipe does), the usual clean-up passes, and one pass
+ * of its own that turns each set/binding into the Gallium slot, then hands the NIR to iris.
+ *
+ * Slots:   SSBO n           <- [[buffer(n)]] declared as a storage buffer;   the address table -> SSBO 31
+ *          UBO n + 1        <- [[buffer(n)]] declared as a uniform buffer;  push constants    -> UBO 0
+ *          sampler view n   <- sampled [[texture(n)]]
+ *          image n          <- writable [[texture(n)]]
+ *          sampler n        <- [[sampler(n)]] / constexpr sampler binding 160 + n
+ * SPDX-License-Identifier: MIT
+ */
+#include "nmxi.h"
+
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include "pipe/p_context.h"
+#include "pipe/p_screen.h"
+#include "pipe/p_state.h"
+#include "compiler/nir/nir.h"
+#include "compiler/nir/nir_builder.h"
+#include "compiler/spirv/nir_spirv.h"
+#include "compiler/glsl_types.h"
+
+#define NMXI_EXPORT __attribute__((visibility("default")))
+
+/* the translator's binding bands */
+#define NMXI_TEXTURE_BASE 32u
+#define NMXI_SAMPLER_BASE 160u
+#define NMXI_STORAGE_TEXTURE_BASE 480u
+#define NMXI_SYNTHETIC_BASE 640u
+#define NMXI_TABLE_SSBO 31u
+
+/* VkDescriptorType values the intrinsics carry */
+#define NMXI_DESC_UNIFORM_BUFFER 6
+#define NMXI_DESC_UNIFORM_BUFFER_DYNAMIC 8
+
+struct nmxi_slots {
+   unsigned max_ubo, max_ssbo;   /* highest slot used + 1 */
+   unsigned bad;                 /* bindings outside every band */
+};
+
+static unsigned
+nmxi_buffer_slot(struct nmxi_slots *s, unsigned binding, bool ubo)
+{
+   unsigned slot;
+   if (binding < NMXI_TEXTURE_BASE)
+      slot = ubo ? binding + 1 : binding;
+   else if (binding >= NMXI_SYNTHETIC_BASE)
+      slot = ubo ? 31 : NMXI_TABLE_SSBO;
+   else {
+      s->bad++;
+      slot = 0;
+   }
+   if (ubo && slot + 1 > s->max_ubo)
+      s->max_ubo = slot + 1;
+   if (!ubo && slot + 1 > s->max_ssbo)
+      s->max_ssbo = slot + 1;
+   return slot;
+}
+
+/* a texture, sampler or image deref: the variable's binding, and the array index (constant or not) */
+static nir_def *
+nmxi_deref_index(nir_builder *b, nir_deref_instr *deref, unsigned *binding)
+{
+   nir_def *index = NULL;
+   if (deref->deref_type == nir_deref_type_array) {
+      index = deref->arr.index.ssa;
+      deref = nir_deref_instr_parent(deref);
+   }
+   nir_variable *var = nir_deref_instr_get_variable(deref);
+   *binding = var ? var->data.binding : 0;
+   return index;
+}
+
+static unsigned
+nmxi_texture_slot(unsigned binding)
+{
+   if (binding >= NMXI_STORAGE_TEXTURE_BASE)
+      return binding - NMXI_STORAGE_TEXTURE_BASE;
+   return binding >= NMXI_TEXTURE_BASE ? binding - NMXI_TEXTURE_BASE : binding;
+}
+
+static bool
+nmxi_lower_resources(nir_builder *b, nir_instr *instr, void *data)
+{
+   struct nmxi_slots *s = data;
+
+   if (instr->type == nir_instr_type_tex) {
+      nir_tex_instr *tex = nir_instr_as_tex(instr);
+      bool progress = false;
+      b->cursor = nir_before_instr(instr);
+      int ti = nir_tex_instr_src_index(tex, nir_tex_src_texture_deref);
+      if (ti >= 0) {
+         unsigned binding;
+         nir_def *index = nmxi_deref_index(b, nir_src_as_deref(tex->src[ti].src), &binding);
+         tex->texture_index = nmxi_texture_slot(binding);
+         nir_tex_instr_remove_src(tex, ti);
+         if (index) {
+            if (nir_src_is_const(nir_src_for_ssa(index)))
+               tex->texture_index += nir_src_as_uint(nir_src_for_ssa(index));
+            else
+               nir_tex_instr_add_src(tex, nir_tex_src_texture_offset, index);
+         }
+         progress = true;
+      }
+      int si = nir_tex_instr_src_index(tex, nir_tex_src_sampler_deref);
+      if (si >= 0) {
+         unsigned binding;
+         nir_def *index = nmxi_deref_index(b, nir_src_as_deref(tex->src[si].src), &binding);
+         tex->sampler_index = binding >= NMXI_SAMPLER_BASE ? binding - NMXI_SAMPLER_BASE : 0;
+         nir_tex_instr_remove_src(tex, si);
+         if (index) {
+            if (nir_src_is_const(nir_src_for_ssa(index)))
+               tex->sampler_index += nir_src_as_uint(nir_src_for_ssa(index));
+            else
+               nir_tex_instr_add_src(tex, nir_tex_src_sampler_offset, index);
+         }
+         progress = true;
+      }
+      return progress;
+   }
+
+   if (instr->type != nir_instr_type_intrinsic)
+      return false;
+   nir_intrinsic_instr *intr = nir_instr_as_intrinsic(instr);
+   b->cursor = nir_before_instr(instr);
+
+   switch (intr->intrinsic) {
+   case nir_intrinsic_vulkan_resource_index: {
+      const unsigned type = nir_intrinsic_desc_type(intr);
+      const bool ubo = type == NMXI_DESC_UNIFORM_BUFFER || type == NMXI_DESC_UNIFORM_BUFFER_DYNAMIC;
+      const unsigned slot = nmxi_buffer_slot(s, nir_intrinsic_binding(intr), ubo);
+      nir_def *index = nir_iadd_imm(b, intr->src[0].ssa, slot);
+      nir_def_replace(&intr->def, nir_vec2(b, index, nir_imm_int(b, 0)));
+      return true;
+   }
+   case nir_intrinsic_vulkan_resource_reindex: {
+      nir_def *v = intr->src[0].ssa;
+      nir_def *index = nir_iadd(b, nir_channel(b, v, 0), intr->src[1].ssa);
+      nir_def_replace(&intr->def, nir_vec2(b, index, nir_channel(b, v, 1)));
+      return true;
+   }
+   case nir_intrinsic_load_vulkan_descriptor:
+      nir_def_replace(&intr->def, intr->src[0].ssa);
+      return true;
+   case nir_intrinsic_load_push_constant: {
+      nir_def *offset = nir_iadd_imm(b, intr->src[0].ssa, nir_intrinsic_base(intr));
+      nir_def *v = nir_load_ubo(b, intr->def.num_components, intr->def.bit_size, nir_imm_int(b, 0), offset,
+                                .align_mul = 4, .align_offset = 0, .range_base = 0, .range = ~0u);
+      if (s->max_ubo < 1)
+         s->max_ubo = 1;
+      nir_def_replace(&intr->def, v);
+      return true;
+   }
+   default:
+      break;
+   }
+
+   /* image derefs (writable textures): an image index */
+   switch (intr->intrinsic) {
+   case nir_intrinsic_image_deref_load:
+   case nir_intrinsic_image_deref_store:
+   case nir_intrinsic_image_deref_atomic:
+   case nir_intrinsic_image_deref_atomic_swap:
+   case nir_intrinsic_image_deref_size:
+   case nir_intrinsic_image_deref_samples: {
+      unsigned binding;
+      nir_def *index = nmxi_deref_index(b, nir_src_as_deref(intr->src[0]), &binding);
+      nir_def *slot = nir_imm_int(b, (int)nmxi_texture_slot(binding));
+      if (index)
+         slot = nir_iadd(b, slot, index);
+      nir_rewrite_image_intrinsic(intr, slot, nir_image_intrinsic_type_default);
+      return true;
+   }
+   default:
+      return false;
+   }
+}
+
+/* the first OpEntryPoint of this execution model, for spirv_to_nir */
+static bool
+nmxi_entry_point(const uint32_t *w, size_t n, mesa_shader_stage stage, char *name, size_t cap)
+{
+   const uint32_t model = stage == MESA_SHADER_VERTEX ? 0 : stage == MESA_SHADER_FRAGMENT ? 4 : 5;
+   if (n < 5 || w[0] != 0x07230203u)
+      return false;
+   for (size_t i = 5; i < n;) {
+      const uint32_t op = w[i] & 0xffff, len = w[i] >> 16;
+      if (!len || i + len > n)
+         return false;
+      if (op == 15 /* OpEntryPoint */ && len > 3 && w[i + 1] == model) {
+         const char *s = (const char *)&w[i + 3];
+         const size_t max = (len - 3) * 4;
+         size_t l = strnlen(s, max);
+         if (l >= cap)
+            l = cap - 1;
+         memcpy(name, s, l);
+         name[l] = 0;
+         return true;
+      }
+      i += len;
+   }
+   return false;
+}
+
+struct pipe_context *nmxi_pipe_context(struct nmxi *n);   /* nmxi.c */
+
+NMXI_EXPORT int
+nmxi_compile_spirv(struct nmxi *n, const uint32_t *words, size_t nwords, int which, char *info, size_t infolen)
+{
+   if (info && infolen)
+      info[0] = 0;
+   struct pipe_context *ctx = nmxi_pipe_context(n);
+   if (!ctx)
+      return -1;
+   struct pipe_screen *screen = ctx->screen;
+   const mesa_shader_stage stage = which == 0 ? MESA_SHADER_VERTEX : which == 1 ? MESA_SHADER_FRAGMENT : MESA_SHADER_COMPUTE;
+   char entry[256];
+   if (!nmxi_entry_point(words, nwords, stage, entry, sizeof entry)) {
+      snprintf(info, infolen, "no entry point for this stage");
+      return -1;
+   }
+
+   const struct spirv_to_nir_options spirv_options = {
+      .environment = NIR_SPIRV_VULKAN,
+      .ubo_addr_format = nir_address_format_32bit_index_offset,
+      .ssbo_addr_format = nir_address_format_32bit_index_offset,
+      .phys_ssbo_addr_format = nir_address_format_64bit_global,
+      .push_const_addr_format = nir_address_format_32bit_offset,
+      .shared_addr_format = nir_address_format_32bit_offset,
+      .global_addr_format = nir_address_format_64bit_global,
+      .constant_addr_format = nir_address_format_64bit_global,
+   };
+   glsl_type_singleton_init_or_ref();
+   nir_shader *nir = spirv_to_nir(words, nwords, NULL, 0, stage, entry, &spirv_options, screen->nir_options[stage]);
+   if (!nir) {
+      glsl_type_singleton_decref();
+      snprintf(info, infolen, "spirv_to_nir failed (entry %s)", entry);
+      return -2;
+   }
+
+   /* one function: the entry point */
+   NIR_PASS(_, nir, nir_lower_variable_initializers, nir_var_function_temp);
+   NIR_PASS(_, nir, nir_lower_returns);
+   NIR_PASS(_, nir, nir_inline_functions);
+   NIR_PASS(_, nir, nir_copy_prop);
+   NIR_PASS(_, nir, nir_opt_deref);
+   nir_remove_non_entrypoints(nir);
+   NIR_PASS(_, nir, nir_lower_variable_initializers, ~nir_var_function_temp);
+   NIR_PASS(_, nir, nir_split_var_copies);
+   NIR_PASS(_, nir, nir_split_per_member_structs);
+   NIR_PASS(_, nir, nir_remove_dead_variables,
+            nir_var_shader_in | nir_var_shader_out | nir_var_system_value, NULL);
+   NIR_PASS(_, nir, nir_lower_io_vars_to_temporaries, nir_shader_get_entrypoint(nir),
+            nir_var_shader_out | nir_var_shader_in);
+   NIR_PASS(_, nir, nir_lower_global_vars_to_local);
+   NIR_PASS(_, nir, nir_lower_system_values);
+   NIR_PASS(_, nir, nir_lower_compute_system_values, NULL);
+   NIR_PASS(_, nir, nir_lower_memcpy);
+
+   /* resources: push constants, then every set/binding to its Gallium slot, then the buffer accesses */
+   NIR_PASS(_, nir, nir_lower_explicit_io, nir_var_mem_push_const, nir_address_format_32bit_offset);
+   struct nmxi_slots slots = { 0 };
+   NIR_PASS(_, nir, nir_shader_instructions_pass, nmxi_lower_resources, nir_metadata_none, &slots);
+   NIR_PASS(_, nir, nir_lower_explicit_io, nir_var_mem_ubo | nir_var_mem_ssbo, nir_address_format_32bit_index_offset);
+   NIR_PASS(_, nir, nir_lower_explicit_io, nir_var_mem_global | nir_var_mem_constant, nir_address_format_64bit_global);
+   if (stage == MESA_SHADER_COMPUTE) {
+      NIR_PASS(_, nir, nir_lower_vars_to_explicit_types, nir_var_mem_shared, glsl_get_cl_type_size_align);
+      NIR_PASS(_, nir, nir_lower_explicit_io, nir_var_mem_shared, nir_address_format_32bit_offset);
+   }
+   NIR_PASS(_, nir, nir_opt_dce);
+   NIR_PASS(_, nir, nir_remove_dead_variables, nir_var_uniform | nir_var_image | nir_var_mem_ubo | nir_var_mem_ssbo, NULL);
+
+   /* stage interfaces: vertex attributes by their location, the rest packed */
+   if (stage == MESA_SHADER_VERTEX) {
+      nir_foreach_shader_in_variable(var, nir)
+         var->data.driver_location = var->data.location >= VERT_ATTRIB_GENERIC0 ?
+            var->data.location - VERT_ATTRIB_GENERIC0 : var->data.location;
+   } else if (stage == MESA_SHADER_FRAGMENT) {
+      nir_assign_io_var_locations(nir, nir_var_shader_in);
+   }
+   nir_assign_io_var_locations(nir, nir_var_shader_out);
+
+   nir_shader_gather_info(nir, nir_shader_get_entrypoint(nir));
+   nir->info.num_ubos = MAX2(nir->info.num_ubos, slots.max_ubo);
+   nir->info.num_ssbos = MAX2(nir->info.num_ssbos, slots.max_ssbo);
+
+   /* what the shader uses, before iris takes the NIR over */
+   snprintf(info, infolen, "entry %s: %u UBO, %u SSBO, %u textures, %u samplers, %u images%s", entry,
+            slots.max_ubo, slots.max_ssbo, (unsigned)BITSET_LAST_BIT(nir->info.textures_used),
+            (unsigned)BITSET_LAST_BIT(nir->info.samplers_used), (unsigned)nir->info.num_images,
+            slots.bad ? ", BINDINGS OUTSIDE THE MAP" : "");
+
+   if (screen->finalize_nir)
+      screen->finalize_nir(screen, nir, true);
+
+   void *cso;
+   if (stage == MESA_SHADER_COMPUTE) {
+      const struct pipe_compute_state cs = { .ir_type = PIPE_SHADER_IR_NIR, .prog = nir };
+      cso = ctx->create_compute_state(ctx, &cs);
+   } else {
+      struct pipe_shader_state ss = { .type = PIPE_SHADER_IR_NIR };
+      ss.ir.nir = nir;
+      cso = stage == MESA_SHADER_VERTEX ? ctx->create_vs_state(ctx, &ss) : ctx->create_fs_state(ctx, &ss);
+   }
+   if (!cso) {
+      glsl_type_singleton_decref();
+      return -3;
+   }
+   /* deleting it waits for the background compile iris started at create time; a failed compile prints there */
+   if (stage == MESA_SHADER_COMPUTE)
+      ctx->delete_compute_state(ctx, cso);
+   else if (stage == MESA_SHADER_VERTEX)
+      ctx->delete_vs_state(ctx, cso);
+   else
+      ctx->delete_fs_state(ctx, cso);
+   glsl_type_singleton_decref();
+   return slots.bad ? -4 : 0;
+}

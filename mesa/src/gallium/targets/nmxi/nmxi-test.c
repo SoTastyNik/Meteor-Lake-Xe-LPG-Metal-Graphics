@@ -4,9 +4,12 @@
  * Exit 0 and "PASS" when the read-back pixel is the colour asked for.
  * SPDX-License-Identifier: MIT
  */
+#include <dirent.h>
 #include <execinfo.h>
 #include <fcntl.h>
 #include <signal.h>
+#include <stdbool.h>
+#include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -27,6 +30,67 @@ on_crash(int sig)
    raise(sig);
 }
 
+/* stage 3: every SPIR-V module the Metal plugin cached (<sha>.<stage>.<tag>.c3.spv) through iris */
+static int
+spv_dirs(struct nmxi *n, int count, char **dirs)
+{
+   static const char *const kStage[3] = { ".vertex.", ".fragment.", ".kernel." };
+   unsigned ok[3] = { 0 }, failed[3] = { 0 }, skipped = 0;
+   for (int d = 0; d < count; d++) {
+      DIR *dh = opendir(dirs[d]);
+      if (!dh) {
+         printf("cannot open %s\n", dirs[d]);
+         continue;
+      }
+      printf("== %s\n", dirs[d]);
+      struct dirent *e;
+      while ((e = readdir(dh))) {
+         const size_t len = strlen(e->d_name);
+         if (len < 5 || strcmp(e->d_name + len - 4, ".spv"))
+            continue;
+         int which = -1;
+         for (int s = 0; s < 3; s++)
+            if (strstr(e->d_name, kStage[s]))
+               which = s;
+         if (which < 0) {
+            skipped++;
+            continue;
+         }
+         char path[2048];
+         snprintf(path, sizeof path, "%s/%s", dirs[d], e->d_name);
+         FILE *f = fopen(path, "rb");
+         if (!f)
+            continue;
+         fseek(f, 0, SEEK_END);
+         const long size = ftell(f);
+         fseek(f, 0, SEEK_SET);
+         uint32_t *words = size > 0 && size % 4 == 0 ? malloc((size_t)size) : NULL;
+         const bool read = words && fread(words, 1, (size_t)size, f) == (size_t)size;
+         fclose(f);
+         if (!read) {
+            free(words);
+            skipped++;
+            continue;
+         }
+         char info[512];
+         const int rc = nmxi_compile_spirv(n, words, (size_t)size / 4, which, info, sizeof info);
+         free(words);
+         printf("%s %-8s %.16s: %s%s\n", rc ? "FAIL" : "ok  ", kStage[which] + 1, e->d_name, info,
+                rc ? "" : "");
+         if (rc) {
+            printf("      rc %d\n", rc);
+            failed[which]++;
+         } else {
+            ok[which]++;
+         }
+      }
+      closedir(dh);
+   }
+   printf("SPIR-V through iris: vertex %u ok / %u failed, fragment %u ok / %u failed, kernel %u ok / %u failed, %u other files\n",
+          ok[0], failed[0], ok[1], failed[1], ok[2], failed[2], skipped);
+   return failed[0] + failed[1] + failed[2] || ok[0] + ok[1] + ok[2] == 0;
+}
+
 int
 main(int argc, char **argv)
 {
@@ -34,6 +98,20 @@ main(int argc, char **argv)
    setvbuf(stderr, NULL, _IONBF, 0);
    signal(SIGSEGV, on_crash); signal(SIGBUS, on_crash); signal(SIGABRT, on_crash); signal(SIGILL, on_crash);
    signal(SIGFPE, on_crash); signal(SIGTRAP, on_crash);
+   if (argc > 2 && !strcmp(argv[1], "--spv")) {
+      int fd = open("/dev/dri/renderD128", O_RDWR | O_CLOEXEC);
+      struct nmxi *n = fd >= 0 ? nmxi_open(fd) : NULL;
+      if (!n) {
+         fprintf(stderr, "FAIL: iris did not open the GPU\n");
+         return 1;
+      }
+      printf("iris: %s\n", nmxi_device_name(n));
+      const int bad = spv_dirs(n, argc - 2, argv + 2);
+      nmxi_close(n);
+      close(fd);
+      printf("%s\n", bad ? "FAIL" : "PASS");
+      return bad;
+   }
    const char *node = argc > 1 ? argv[1] : "/dev/dri/renderD128";
    int fd = open(node, O_RDWR | O_CLOEXEC);
    if (fd < 0) {

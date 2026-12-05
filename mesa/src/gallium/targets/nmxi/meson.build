@@ -4,12 +4,12 @@
 
 libnmx_iris = shared_library(
   'nmx_iris',
-  files('nmxi.c'),
+  files('nmxi.c', 'nmxi_spirv.c'),
   include_directories : [
     inc_src, inc_include, inc_util, inc_gallium, inc_gallium_aux, inc_gallium_drivers, inc_gallium_winsys,
   ],
   link_with : [libgallium],
-  dependencies : [driver_iris, idep_mesautil, idep_nir, idep_xmlconfig, dep_libdrm],
+  dependencies : [driver_iris, idep_mesautil, idep_nir, idep_vtn, idep_xmlconfig, dep_libdrm],
   gnu_symbol_visibility : 'hidden',
   install : false,
 )
