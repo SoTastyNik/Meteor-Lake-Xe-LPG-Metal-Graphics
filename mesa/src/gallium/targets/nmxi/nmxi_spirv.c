@@ -13,6 +13,7 @@
  *          sampler view n   <- sampled [[texture(n)]]
  *          image n          <- writable [[texture(n)]]
  *          sampler n        <- [[sampler(n)]] / constexpr sampler binding 160 + n
+ *          bindless handle  <- the plugin's texture heap (set 2), indexed by gpuResourceID
  * SPDX-License-Identifier: MIT
  */
 #include "nmxi.h"
@@ -38,6 +39,9 @@
 #define NMXI_STORAGE_TEXTURE_BASE 480u
 #define NMXI_SYNTHETIC_BASE 640u
 #define NMXI_TABLE_SSBO 31u
+/* the plugin's bindless texture heap (nvmtl_vk.c, NVMTL_BINDLESS_SLOTS) */
+#define NMXI_HEAP_SET 2u
+#define NMXI_SURFACE_STATE_SIZE 64u
 
 /* VkDescriptorType values the intrinsics carry */
 #define NMXI_DESC_UNIFORM_BUFFER 6
@@ -45,6 +49,7 @@
 
 struct nmxi_slots {
    unsigned max_ubo, max_ssbo;   /* highest slot used + 1 */
+   unsigned heap;                /* accesses to the bindless heap */
    unsigned bad;                 /* bindings outside every band */
 };
 
@@ -67,9 +72,9 @@ nmxi_buffer_slot(struct nmxi_slots *s, unsigned binding, bool ubo)
    return slot;
 }
 
-/* a texture, sampler or image deref: the variable's binding, and the array index (constant or not) */
+/* a texture, sampler or image deref: the variable's set and binding, and the array index (constant or not) */
 static nir_def *
-nmxi_deref_index(nir_builder *b, nir_deref_instr *deref, unsigned *binding)
+nmxi_deref_index(nir_builder *b, nir_deref_instr *deref, unsigned *set, unsigned *binding)
 {
    nir_def *index = NULL;
    if (deref->deref_type == nir_deref_type_array) {
@@ -77,8 +82,23 @@ nmxi_deref_index(nir_builder *b, nir_deref_instr *deref, unsigned *binding)
       deref = nir_deref_instr_parent(deref);
    }
    nir_variable *var = nir_deref_instr_get_variable(deref);
+   *set = var ? var->data.descriptor_set : 0;
    *binding = var ? var->data.binding : 0;
    return index;
+}
+
+/* A texture from the plugin's bindless heap (set 2: up to 131072 sampled images, indexed by gpuResourceID & 0x1ffff):
+ * a bindless surface handle, the heap slot's SURFACE_STATE offset from Bindless Surface State Base Address. The heap
+ * itself (its place in that zone, and iris programming the base) is stage 4; here the heap starts at offset 0. */
+static nir_def *
+nmxi_heap_handle(nir_builder *b, nir_def *index, unsigned binding, bool non_uniform)
+{
+   if (!index)
+      index = nir_imm_int(b, 0);
+   return nir_resource_intel(b, 1, 32, nir_imm_int(b, 0), nir_imul_imm(b, index, NMXI_SURFACE_STATE_SIZE), index,
+                             nir_imm_int(b, 0), .desc_set = NMXI_HEAP_SET, .binding = binding,
+                             .resource_access_intel = nir_resource_intel_bindless |
+                                                      (non_uniform ? nir_resource_intel_non_uniform : 0));
 }
 
 static unsigned
@@ -100,22 +120,27 @@ nmxi_lower_resources(nir_builder *b, nir_instr *instr, void *data)
       b->cursor = nir_before_instr(instr);
       int ti = nir_tex_instr_src_index(tex, nir_tex_src_texture_deref);
       if (ti >= 0) {
-         unsigned binding;
-         nir_def *index = nmxi_deref_index(b, nir_src_as_deref(tex->src[ti].src), &binding);
-         tex->texture_index = nmxi_texture_slot(binding);
+         unsigned set, binding;
+         nir_def *index = nmxi_deref_index(b, nir_src_as_deref(tex->src[ti].src), &set, &binding);
          nir_tex_instr_remove_src(tex, ti);
-         if (index) {
-            if (nir_src_is_const(nir_src_for_ssa(index)))
+         if (set == NMXI_HEAP_SET) {
+            tex->texture_index = 0;
+            nir_tex_instr_add_src(tex, nir_tex_src_texture_handle,
+                                  nmxi_heap_handle(b, index, binding, tex->texture_non_uniform));
+            s->heap++;
+         } else {
+            tex->texture_index = nmxi_texture_slot(binding);
+            if (index && nir_src_is_const(nir_src_for_ssa(index)))
                tex->texture_index += nir_src_as_uint(nir_src_for_ssa(index));
-            else
+            else if (index)
                nir_tex_instr_add_src(tex, nir_tex_src_texture_offset, index);
          }
          progress = true;
       }
       int si = nir_tex_instr_src_index(tex, nir_tex_src_sampler_deref);
       if (si >= 0) {
-         unsigned binding;
-         nir_def *index = nmxi_deref_index(b, nir_src_as_deref(tex->src[si].src), &binding);
+         unsigned set, binding;
+         nir_def *index = nmxi_deref_index(b, nir_src_as_deref(tex->src[si].src), &set, &binding);
          tex->sampler_index = binding >= NMXI_SAMPLER_BASE ? binding - NMXI_SAMPLER_BASE : 0;
          nir_tex_instr_remove_src(tex, si);
          if (index) {
@@ -173,8 +198,15 @@ nmxi_lower_resources(nir_builder *b, nir_instr *instr, void *data)
    case nir_intrinsic_image_deref_atomic_swap:
    case nir_intrinsic_image_deref_size:
    case nir_intrinsic_image_deref_samples: {
-      unsigned binding;
-      nir_def *index = nmxi_deref_index(b, nir_src_as_deref(intr->src[0]), &binding);
+      unsigned set, binding;
+      nir_def *index = nmxi_deref_index(b, nir_src_as_deref(intr->src[0]), &set, &binding);
+      if (set == NMXI_HEAP_SET) {
+         const bool non_uniform = nir_intrinsic_has_access(intr) && (nir_intrinsic_access(intr) & ACCESS_NON_UNIFORM);
+         nir_def *handle = nmxi_heap_handle(b, index, binding, non_uniform);
+         nir_rewrite_image_intrinsic(intr, handle, nir_image_intrinsic_type_bindless);
+         s->heap++;
+         return true;
+      }
       nir_def *slot = nir_imm_int(b, (int)nmxi_texture_slot(binding));
       if (index)
          slot = nir_iadd(b, slot, index);
@@ -262,7 +294,13 @@ nmxi_compile_spirv(struct nmxi *n, const uint32_t *words, size_t nwords, int whi
             nir_var_shader_in | nir_var_shader_out | nir_var_system_value, NULL);
    NIR_PASS(_, nir, nir_lower_io_vars_to_temporaries, nir_shader_get_entrypoint(nir),
             nir_var_shader_out | nir_var_shader_in);
+   /* the inputs now reach the shader through copy_deref(temporary, input), which nir_shader_gather_info counts only
+    * for its destination: left as copies, a fragment shader's inputs_read stayed 0 and brw read its varyings from an
+    * unset URB slot (the census crashed in 13 of 14 fragment shaders). Plain loads and stores from here on. */
+   NIR_PASS(_, nir, nir_split_var_copies);
+   NIR_PASS(_, nir, nir_lower_var_copies);
    NIR_PASS(_, nir, nir_lower_global_vars_to_local);
+   NIR_PASS(_, nir, nir_lower_vars_to_ssa);
    NIR_PASS(_, nir, nir_lower_system_values);
    NIR_PASS(_, nir, nir_lower_compute_system_values, NULL);
    NIR_PASS(_, nir, nir_lower_memcpy);
@@ -276,6 +314,15 @@ nmxi_compile_spirv(struct nmxi *n, const uint32_t *words, size_t nwords, int whi
    if (stage == MESA_SHADER_COMPUTE) {
       NIR_PASS(_, nir, nir_lower_vars_to_explicit_types, nir_var_mem_shared, glsl_get_cl_type_size_align);
       NIR_PASS(_, nir, nir_lower_explicit_io, nir_var_mem_shared, nir_address_format_32bit_offset);
+   }
+   /* heap textures the SPIR-V marks NonUniform: a loop over the distinct handles (GL never needs it, so iris does not) */
+   if (slots.heap) {
+      const nir_lower_non_uniform_access_options nu = {
+         .types = nir_lower_non_uniform_texture_access | nir_lower_non_uniform_image_access |
+                  nir_lower_non_uniform_texture_query | nir_lower_non_uniform_image_query,
+      };
+      NIR_PASS(_, nir, nir_opt_non_uniform_access);
+      NIR_PASS(_, nir, nir_lower_non_uniform_access, &nu);
    }
    NIR_PASS(_, nir, nir_opt_dce);
    NIR_PASS(_, nir, nir_remove_dead_variables, nir_var_uniform | nir_var_image | nir_var_mem_ubo | nir_var_mem_ssbo, NULL);
@@ -295,9 +342,10 @@ nmxi_compile_spirv(struct nmxi *n, const uint32_t *words, size_t nwords, int whi
    nir->info.num_ssbos = MAX2(nir->info.num_ssbos, slots.max_ssbo);
 
    /* what the shader uses, before iris takes the NIR over */
-   snprintf(info, infolen, "entry %s: %u UBO, %u SSBO, %u textures, %u samplers, %u images%s", entry,
-            slots.max_ubo, slots.max_ssbo, (unsigned)BITSET_LAST_BIT(nir->info.textures_used),
-            (unsigned)BITSET_LAST_BIT(nir->info.samplers_used), (unsigned)nir->info.num_images,
+   snprintf(info, infolen, "entry %s: %u UBO, %u SSBO, %u textures, %u samplers, %u images, %u heap, in 0x%llx out 0x%llx%s",
+            entry, slots.max_ubo, slots.max_ssbo, (unsigned)BITSET_LAST_BIT(nir->info.textures_used),
+            (unsigned)BITSET_LAST_BIT(nir->info.samplers_used), (unsigned)nir->info.num_images, slots.heap,
+            (unsigned long long)nir->info.inputs_read, (unsigned long long)nir->info.outputs_written,
             slots.bad ? ", BINDINGS OUTSIDE THE MAP" : "");
 
    if (screen->finalize_nir)

@@ -34,9 +34,47 @@ on_crash(int sig)
 /* stage 3: every SPIR-V module the Metal plugin cached (<sha>.<stage>.<tag>.c3.spv) through iris.
  * Each module compiles in a child process of its own: the first run on the Mac crashed inside brw (the post-RA
  * scheduler) on the very first fragment shader, which ended the whole census. A crash or a failure now costs that one
- * module; the first crash is run once more with INTEL_DEBUG for its stage, its log and the module itself saved next
- * to this program for analysis. */
-static const char *const kStage[3] = { ".vertex.", ".fragment.", ".kernel." };
+ * module; the first crash of each stage is run once more with INTEL_DEBUG for that stage, its log and the module
+ * itself saved next to this program for analysis. */
+static const char *const kStage[3] = { "vertex", "fragment", "kernel" };
+
+/* The cache keeps more than the plain per-stage entries (<sha>.vertex.<tag>): function-constant specialisations
+ * (fc1), sampler variants (sampler1, variant1) and linked functions (lk1) - most of WindowServer's shaders - and
+ * reflection (refl1), which is not SPIR-V. The stage comes from the module's first OpEntryPoint: 0 vertex,
+ * 1 fragment, 2 kernel; -1 SPIR-V with no such entry point, -2 not SPIR-V. */
+static int
+spv_stage(const char *path)
+{
+   FILE *f = fopen(path, "rb");
+   if (!f)
+      return -2;
+   uint32_t w[4096];
+   const size_t n = fread(w, 4, sizeof w / 4, f);
+   fclose(f);
+   if (n < 5 || w[0] != 0x07230203u)
+      return -2;
+   for (size_t i = 5; i < n;) {
+      const uint32_t op = w[i] & 0xffff, len = w[i] >> 16;
+      if (!len)
+         break;
+      if (op == 15 /* OpEntryPoint */ && i + 1 < n)
+         return w[i + 1] == 0 ? 0 : w[i + 1] == 4 ? 1 : w[i + 1] == 5 ? 2 : -1;
+      if (op == 54 /* OpFunction: past the entry points */)
+         break;
+      i += len;
+   }
+   return -1;
+}
+
+/* the cache entry's kind: the name's second field (vertex, fragment, fc1, lk1 ...) */
+static void
+spv_kind(const char *name, char *kind, size_t cap)
+{
+   const char *a = strchr(name, '.');
+   const char *z = a ? strchr(a + 1, '.') : NULL;
+   const size_t l = a && z ? (size_t)(z - a - 1) : 0;
+   snprintf(kind, cap, "%.*s", (int)(l < cap ? l : cap - 1), l ? a + 1 : "?");
+}
 
 static int
 spv_child(const char *path, int which, const char *err_path, const char *intel_debug)
@@ -107,8 +145,8 @@ copy_file(const char *from, const char *to)
 static int
 spv_dirs(const char *self_dir, int count, char **dirs)
 {
-   unsigned ok[3] = { 0 }, failed[3] = { 0 }, crashed[3] = { 0 }, skipped = 0;
-   bool analysed = false;
+   unsigned ok[3] = { 0 }, failed[3] = { 0 }, crashed[3] = { 0 }, not_spirv = 0, no_entry = 0;
+   bool analysed[3] = { false };
    const char *err_path = "/tmp/nmxi-child.err";
    for (int d = 0; d < count; d++) {
       DIR *dh = opendir(dirs[d]);
@@ -122,16 +160,19 @@ spv_dirs(const char *self_dir, int count, char **dirs)
          const size_t len = strlen(e->d_name);
          if (len < 5 || strcmp(e->d_name + len - 4, ".spv"))
             continue;
-         int which = -1;
-         for (int s = 0; s < 3; s++)
-            if (strstr(e->d_name, kStage[s]))
-               which = s;
-         if (which < 0) {
-            skipped++;
+         char path[2048], kind[16];
+         snprintf(path, sizeof path, "%s/%s", dirs[d], e->d_name);
+         spv_kind(e->d_name, kind, sizeof kind);
+         const int which = spv_stage(path);
+         if (which == -2) {
+            not_spirv++;
             continue;
          }
-         char path[2048];
-         snprintf(path, sizeof path, "%s/%s", dirs[d], e->d_name);
+         if (which < 0) {
+            no_entry++;
+            printf("skip  %-8s %.16s %-9s: no vertex, fragment or kernel entry point\n", "?", e->d_name, kind);
+            continue;
+         }
          int pipefd[2];
          if (pipe(pipefd))
             continue;
@@ -152,14 +193,14 @@ spv_dirs(const char *self_dir, int count, char **dirs)
          waitpid(pid, &status, 0);
          if (WIFSIGNALED(status)) {
             crashed[which]++;
-            printf("CRASH %-8s %.24s: signal %d %s\n", kStage[which] + 1, e->d_name, WTERMSIG(status), info);
+            printf("CRASH %-8s %.16s %-9s: signal %d %s\n", kStage[which], e->d_name, kind, WTERMSIG(status), info);
             print_err(err_path, 6);
-            if (!analysed) {
-               /* once: the same module again with the compiler's own trace, and a copy of it */
-               analysed = true;
+            if (!analysed[which]) {
+               /* the first crash of each stage: the same module again with the compiler's own trace, and a copy */
+               analysed[which] = true;
                char log[2048], copy[2048];
-               snprintf(log, sizeof log, "%s/crash1-intel-debug.log", self_dir);
-               snprintf(copy, sizeof copy, "%s/crash1-%s", self_dir, e->d_name);
+               snprintf(log, sizeof log, "%s/crash-%s-intel-debug.log", self_dir, kStage[which]);
+               snprintf(copy, sizeof copy, "%s/crash-%s-%s", self_dir, kStage[which], e->d_name);
                const pid_t again = fork();
                if (again == 0) {
                   int devnull = open("/dev/null", O_WRONLY);
@@ -169,23 +210,23 @@ spv_dirs(const char *self_dir, int count, char **dirs)
                int st2 = 0;
                waitpid(again, &st2, 0);
                copy_file(path, copy);
-               printf("      first crash: compiler trace in %s, module copied to %s\n", log, copy);
+               printf("      first %s crash: compiler trace in %s, module copied to %s\n", kStage[which], log, copy);
             }
          } else if (WEXITSTATUS(status)) {
             failed[which]++;
-            printf("FAIL  %-8s %.24s: exit %d %s\n", kStage[which] + 1, e->d_name, WEXITSTATUS(status), info);
+            printf("FAIL  %-8s %.16s %-9s: exit %d %s\n", kStage[which], e->d_name, kind, WEXITSTATUS(status), info);
             print_err(err_path, 8);
          } else {
             ok[which]++;
-            printf("ok    %-8s %.24s: %s\n", kStage[which] + 1, e->d_name, info);
+            printf("ok    %-8s %.16s %-9s: %s\n", kStage[which], e->d_name, kind, info);
          }
       }
       closedir(dh);
    }
    unlink(err_path);
    printf("SPIR-V through iris: vertex %u ok / %u failed / %u crashed, fragment %u ok / %u failed / %u crashed, "
-          "kernel %u ok / %u failed / %u crashed, %u other files\n",
-          ok[0], failed[0], crashed[0], ok[1], failed[1], crashed[1], ok[2], failed[2], crashed[2], skipped);
+          "kernel %u ok / %u failed / %u crashed; %u without a usable entry point, %u other files (not SPIR-V)\n",
+          ok[0], failed[0], crashed[0], ok[1], failed[1], crashed[1], ok[2], failed[2], crashed[2], no_entry, not_spirv);
    return failed[0] + failed[1] + failed[2] + crashed[0] + crashed[1] + crashed[2] || ok[0] + ok[1] + ok[2] == 0;
 }
 

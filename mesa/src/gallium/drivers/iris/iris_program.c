@@ -1667,6 +1667,15 @@ iris_setup_binding_table(const struct iris_screen *screen,
             enum iris_surface_group group;
             unsigned group_index;
 
+#ifdef __APPLE__
+            /* NullMoth: a texture from the Metal plugin's bindless heap is
+             * addressed by its handle, not through the binding table.
+             */
+            if (!use_efficient_64bit &&
+                nir_tex_instr_src_index(tex, nir_tex_src_texture_handle) >= 0)
+               continue;
+#endif
+
             if (tex->texture_index < 64) {
                group = IRIS_SURFACE_GROUP_TEXTURE_LOW64;
                group_index = tex->texture_index;
