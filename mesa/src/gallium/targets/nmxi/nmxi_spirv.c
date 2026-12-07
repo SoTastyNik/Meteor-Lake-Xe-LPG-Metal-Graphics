@@ -295,6 +295,14 @@ nmxi_compile_spirv(struct nmxi *n, const uint32_t *words, size_t nwords, int whi
    NIR_PASS(_, nir, nir_split_per_member_structs);
    NIR_PASS(_, nir, nir_remove_dead_variables,
             nir_var_shader_in | nir_var_shader_out | nir_var_system_value, NULL);
+   /* [[point_coord]] (and the primitive id) are system values in SPIR-V but varyings to brw, which has no
+    * load_point_coord: as ANV does. Left as is, the census's largest fragment shader reached brw's "unknown
+    * intrinsic", which a release build turns into an endless loop. */
+   const struct nir_lower_sysvals_to_varyings_options sysvals_to_varyings = {
+      .point_coord = true,
+      .primitive_id = stage == MESA_SHADER_FRAGMENT,
+   };
+   NIR_PASS(_, nir, nir_lower_sysvals_to_varyings, &sysvals_to_varyings);
    NIR_PASS(_, nir, nir_lower_io_vars_to_temporaries, nir_shader_get_entrypoint(nir),
             nir_var_shader_out | nir_var_shader_in);
    /* the inputs now reach the shader through copy_deref(temporary, input), which nir_shader_gather_info counts only
