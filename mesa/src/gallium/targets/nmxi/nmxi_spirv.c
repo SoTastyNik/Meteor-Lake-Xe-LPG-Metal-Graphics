@@ -32,6 +32,8 @@
 #include "util/os_time.h"
 
 #define NMXI_EXPORT __attribute__((visibility("default")))
+/* each step on stderr, as nmxi.c does: a module that hangs shows where */
+#define STEP(...) fprintf(stderr, "nmxi: " __VA_ARGS__)
 
 /* the translator's binding bands */
 #define NMXI_TEXTURE_BASE 32u
@@ -272,6 +274,7 @@ nmxi_compile_spirv(struct nmxi *n, const uint32_t *words, size_t nwords, int whi
       .global_addr_format = nir_address_format_64bit_global,
       .constant_addr_format = nir_address_format_64bit_global,
    };
+   STEP("spirv_to_nir, entry %s\n", entry);
    glsl_type_singleton_init_or_ref();
    nir_shader *nir = spirv_to_nir(words, nwords, NULL, stage, entry, &spirv_options, screen->nir_options[stage]);
    if (!nir) {
@@ -305,6 +308,7 @@ nmxi_compile_spirv(struct nmxi *n, const uint32_t *words, size_t nwords, int whi
    NIR_PASS(_, nir, nir_lower_compute_system_values, NULL);
    NIR_PASS(_, nir, nir_lower_memcpy);
 
+   STEP("resources\n");
    /* resources: push constants, then every set/binding to its Gallium slot, then the buffer accesses */
    NIR_PASS(_, nir, nir_lower_explicit_io, nir_var_mem_push_const, nir_address_format_32bit_offset);
    struct nmxi_slots slots = { 0 };
@@ -348,9 +352,11 @@ nmxi_compile_spirv(struct nmxi *n, const uint32_t *words, size_t nwords, int whi
             (unsigned long long)nir->info.inputs_read, (unsigned long long)nir->info.outputs_written,
             slots.bad ? ", BINDINGS OUTSIDE THE MAP" : "");
 
+   STEP("finalize_nir\n");
    if (screen->finalize_nir)
       screen->finalize_nir(screen, nir, true);
 
+   STEP("create state\n");
    void *cso;
    if (stage == MESA_SHADER_COMPUTE) {
       const struct pipe_compute_state cs = { .ir_type = PIPE_SHADER_IR_NIR, .prog = nir };
@@ -366,6 +372,7 @@ nmxi_compile_spirv(struct nmxi *n, const uint32_t *words, size_t nwords, int whi
    }
    /* iris compiles on a background queue at create time, and deleting the state does not wait for that job (the
     * first run of this test freed shaders under the compiler): wait until it is done, and time it */
+   STEP("waiting for the compile\n");
    const int64_t t0 = os_time_get_nano();
    if (screen->is_parallel_shader_compilation_finished)
       while (!screen->is_parallel_shader_compilation_finished(screen, cso, stage))
@@ -373,6 +380,7 @@ nmxi_compile_spirv(struct nmxi *n, const uint32_t *words, size_t nwords, int whi
    const size_t used = strlen(info);
    if (used < infolen)
       snprintf(info + used, infolen - used, ", compiled in %.1f ms", (os_time_get_nano() - t0) / 1e6);
+   STEP("delete\n");
    if (stage == MESA_SHADER_COMPUTE)
       ctx->delete_compute_state(ctx, cso);
    else if (stage == MESA_SHADER_VERTEX)

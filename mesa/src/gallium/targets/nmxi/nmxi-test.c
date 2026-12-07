@@ -15,6 +15,8 @@
 #include <string.h>
 #include <unistd.h>
 #include <sys/wait.h>
+#include <poll.h>
+#include <time.h>
 
 #include "nmxi.h"
 
@@ -37,6 +39,8 @@ on_crash(int sig)
  * module; the first crash of each stage is run once more with INTEL_DEBUG for that stage, its log and the module
  * itself saved next to this program for analysis. */
 static const char *const kStage[3] = { "vertex", "fragment", "kernel" };
+/* a module that has not answered by then is reported as hung, and killed */
+static const int kHangSeconds = 60;
 
 /* The cache keeps more than the plain per-stage entries (<sha>.vertex.<tag>): function-constant specialisations
  * (fc1), sampler variants (sampler1, variant1) and linked functions (lk1) - most of WindowServer's shaders - and
@@ -126,6 +130,24 @@ print_err(const char *err_path, int max)
    fclose(f);
 }
 
+/* a hung child's stderr: its last max lines, the skeleton's step trace included (which step it is stuck in) */
+static void
+print_err_steps(const char *err_path, int max)
+{
+   FILE *f = fopen(err_path, "r");
+   if (!f)
+      return;
+   char ring[8][512];
+   int n = 0;
+   while (fgets(ring[n % 8], sizeof ring[0], f))
+      n++;
+   fclose(f);
+   if (max > 8)
+      max = 8;
+   for (int i = n > max ? n - max : 0; i < n; i++)
+      printf("      | %s", ring[i % 8]);
+}
+
 static void
 copy_file(const char *from, const char *to)
 {
@@ -146,7 +168,8 @@ static int
 spv_dirs(const char *self_dir, int count, char **dirs)
 {
    unsigned ok[3] = { 0 }, failed[3] = { 0 }, crashed[3] = { 0 }, not_spirv = 0, no_entry = 0;
-   bool analysed[3] = { false };
+   unsigned hangs[3] = { 0 };
+   bool analysed[3] = { false }, hang_traced[3] = { false };
    const char *err_path = "/tmp/nmxi-child.err";
    for (int d = 0; d < count; d++) {
       DIR *dh = opendir(dirs[d]);
@@ -183,13 +206,46 @@ spv_dirs(const char *self_dir, int count, char **dirs)
             _exit(spv_child(path, which, err_path, NULL));
          }
          close(pipefd[1]);
+         /* the child's report, within kHangSeconds: the census on the Mac stopped for good after 130 modules */
          char info[600] = "";
-         ssize_t got = 0, r;
-         while ((r = read(pipefd[0], info + got, sizeof info - 1 - (size_t)got)) > 0)
+         ssize_t got = 0, r = 0;
+         const time_t deadline = time(NULL) + kHangSeconds;
+         bool hung = false;
+         for (;;) {
+            struct pollfd pfd = { .fd = pipefd[0], .events = POLLIN };
+            const int left = (int)(deadline - time(NULL));
+            if (left <= 0 || poll(&pfd, 1, left * 1000) == 0) {
+               hung = true;
+               break;
+            }
+            r = read(pipefd[0], info + got, sizeof info - 1 - (size_t)got);
+            if (r <= 0)
+               break;
             got += r;
+         }
          info[got > 0 ? got : 0] = 0;
          close(pipefd[0]);
          int status = 0;
+         if (hung) {
+            hangs[which]++;
+            printf("HANG  %-8s %.16s %-9s: no answer in %d s %s\n", kStage[which], e->d_name, kind, kHangSeconds, info);
+            if (!hang_traced[which]) {
+               /* the first hang of each stage: where the child is (sample), and a copy of the module */
+               hang_traced[which] = true;
+               char cmd[4096], copy[2048];
+               snprintf(cmd, sizeof cmd, "/usr/bin/sample %d 3 -file '%s/hang-%s-sample.txt' >/dev/null 2>&1",
+                        (int)pid, self_dir, kStage[which]);
+               system(cmd);
+               snprintf(copy, sizeof copy, "%s/hang-%s-%s", self_dir, kStage[which], e->d_name);
+               copy_file(path, copy);
+               printf("      first %s hang: stacks in %s/hang-%s-sample.txt, module copied to %s\n", kStage[which],
+                      self_dir, kStage[which], copy);
+            }
+            print_err_steps(err_path, 4);
+            kill(pid, SIGKILL);
+            waitpid(pid, &status, 0);
+            continue;
+         }
          waitpid(pid, &status, 0);
          if (WIFSIGNALED(status)) {
             crashed[which]++;
@@ -225,9 +281,12 @@ spv_dirs(const char *self_dir, int count, char **dirs)
    }
    unlink(err_path);
    printf("SPIR-V through iris: vertex %u ok / %u failed / %u crashed, fragment %u ok / %u failed / %u crashed, "
-          "kernel %u ok / %u failed / %u crashed; %u without a usable entry point, %u other files (not SPIR-V)\n",
-          ok[0], failed[0], crashed[0], ok[1], failed[1], crashed[1], ok[2], failed[2], crashed[2], no_entry, not_spirv);
-   return failed[0] + failed[1] + failed[2] + crashed[0] + crashed[1] + crashed[2] || ok[0] + ok[1] + ok[2] == 0;
+          "kernel %u ok / %u failed / %u crashed; hung: vertex %u, fragment %u, kernel %u; "
+          "%u without a usable entry point, %u other files (not SPIR-V)\n",
+          ok[0], failed[0], crashed[0], ok[1], failed[1], crashed[1], ok[2], failed[2], crashed[2],
+          hangs[0], hangs[1], hangs[2], no_entry, not_spirv);
+   return failed[0] + failed[1] + failed[2] + crashed[0] + crashed[1] + crashed[2] + hangs[0] + hangs[1] + hangs[2] ||
+          ok[0] + ok[1] + ok[2] == 0;
 }
 
 int
