@@ -150,6 +150,11 @@ def main():
         (nvmtl / name).write_bytes(data)
         print(f'{name} taken from the release mesa-anv-1')
         origin[name] = 'taken from the release mesa-anv-1'
+    # option B1, stage 4.2: the plugin's iris backend (picked per process with NVMTL_BACKEND=iris; Vulkan stays the
+    # default), when the mesa job's iris build linked it
+    if (MESA / 'nmxi' / 'libnmx_iris.dylib').is_file():
+        shutil.copy2(MESA / 'nmxi' / 'libnmx_iris.dylib', nvmtl / 'libnmx_iris.dylib')
+        origin['libnmx_iris.dylib'] = f"built from this tree, commit {os.environ.get('GITHUB_SHA', 'unknown')[:12]}, run {os.environ.get('GITHUB_RUN_ID', '?')}"
     (lib / 'NullMoth').mkdir(parents=True, exist_ok=True)
     (lib / 'NullMoth/mesa-source.txt').write_text(''.join(f'{k}: {v}\n' for k, v in origin.items()))
     copy_verified('Library/GPUBundles/nvmtl-allow.txt', sums, lib / 'GPUBundles/nvmtl-allow.txt')

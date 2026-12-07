@@ -2274,3 +2274,4 @@ static void nvmtl_log_compute_descriptor(MTLComputePipelineDescriptor *d) {
 #import "NVMTLVendorCompiler.m"
 #include "nvmtl_vk.c"
 #import "NVMTLSass.m"
+#include "nvmtl_dispatch.c"   /* stage 4.2: the public nvmtl_vk_* call the backend this process runs on */
