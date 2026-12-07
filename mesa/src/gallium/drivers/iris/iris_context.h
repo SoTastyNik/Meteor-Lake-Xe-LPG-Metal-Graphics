@@ -1289,6 +1289,10 @@ bool iris_nmx_heap_set(struct pipe_context *ctx, uint32_t slot, struct pipe_samp
 /* at the start of a pass (or dispatch): every heap texture resolved for sampling and resident, with the cache
  * barriers its last writes need */
 void iris_nmx_heap_use(struct pipe_context *ctx, bool compute);
+/* a resource's GPU virtual address (soft-pinned: it never moves), where its data starts */
+uint64_t iris_nmx_resource_address(struct pipe_resource *res);
+/* a buffer's CPU pointer, persistent and coherent (no context, no synchronisation: Metal's shared storage) */
+void *iris_nmx_buffer_map(struct pipe_resource *res);
 #endif
 
 void iris_lost_context_state(struct iris_batch *batch);

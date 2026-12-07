@@ -432,4 +432,21 @@ iris_nmx_heap_use(struct pipe_context *ctx, bool compute)
    if (screen->vtbl.nmx_heap_pin && ice->nmx_heap.count)
       screen->vtbl.nmx_heap_pin(ice, &ice->batches[compute ? IRIS_BATCH_COMPUTE : IRIS_BATCH_RENDER]);
 }
+
+uint64_t
+iris_nmx_resource_address(struct pipe_resource *res)
+{
+   struct iris_resource *r = (struct iris_resource *)res;
+   return r && r->bo ? r->bo->address + r->offset : 0;
+}
+
+void *
+iris_nmx_buffer_map(struct pipe_resource *res)
+{
+   struct iris_resource *r = (struct iris_resource *)res;
+   if (!r || !r->bo)
+      return NULL;
+   char *map = iris_bo_map(NULL, r->bo, MAP_READ | MAP_WRITE | MAP_PERSISTENT | MAP_COHERENT | MAP_ASYNC);
+   return map ? map + r->offset : NULL;
+}
 #endif

@@ -4,3 +4,30 @@
  * SPDX-License-Identifier: MIT
  */
 #pragma once
+
+/* 4.2a: the device */
+#define NMXI_HAVE_vk_init 1
+#define NMXI_HAVE_vk_device_name 1
+#define NMXI_HAVE_vk_set_accelerator 1
+#define NMXI_HAVE_vk_windowserver_serial 1
+#define NMXI_HAVE_vk_limits 1
+#define NMXI_HAVE_vk_pubcaps 1
+#define NMXI_HAVE_vk_has_unified_memory 1
+#define NMXI_HAVE_vk_vram_bytes 1
+#define NMXI_HAVE_vk_working_set 1
+#define NMXI_HAVE_vk_vram_free_now 1
+#define NMXI_HAVE_vk_vram_headroom 1
+#define NMXI_HAVE_vk_vram_room 1
+#define NMXI_HAVE_vk_allocated_bytes 1
+#define NMXI_HAVE_vk_rt_available 1
+#define NMXI_HAVE_vk_texel_on 1
+#define NMXI_HAVE_vk_dual_src 1
+#define NMXI_HAVE_vk_have_provoking_last 1
+#define NMXI_HAVE_vk_host_import_align 1
+
+/* 4.2a: buffers */
+#define NMXI_HAVE_vk_buffer_create 1
+#define NMXI_HAVE_vk_buffer_destroy 1
+#define NMXI_HAVE_vk_buffer_retire 1
+#define NMXI_HAVE_vk_buffer_address 1
+#define NMXI_HAVE_vk_buffer_size_align 1

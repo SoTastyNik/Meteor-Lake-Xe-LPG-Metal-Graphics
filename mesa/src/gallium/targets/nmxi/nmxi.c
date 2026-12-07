@@ -342,6 +342,14 @@ nmxi_heap_slots(struct nmxi *n)
    return n && n->screen ? iris_nmx_heap_slots(n->screen) : 0;
 }
 
+/* nmxi_be.c's way to the screen */
+struct pipe_screen *nmxi_pipe_screen(struct nmxi *n);
+struct pipe_screen *
+nmxi_pipe_screen(struct nmxi *n)
+{
+   return n ? n->screen : NULL;
+}
+
 /* nmxi_spirv.c's way to the context */
 struct pipe_context *nmxi_pipe_context(struct nmxi *n);
 struct pipe_context *
