@@ -313,6 +313,166 @@ spv_dirs(const char *self_dir, int count, char **dirs)
           ok[0] + ok[1] + ok[2] == 0;
 }
 
+/* stage 3.5: a module's words, malloc'd; NULL if it cannot be read */
+static uint32_t *
+spv_read(const char *path, size_t *nwords)
+{
+   FILE *f = fopen(path, "rb");
+   if (!f)
+      return NULL;
+   fseek(f, 0, SEEK_END);
+   const long size = ftell(f);
+   fseek(f, 0, SEEK_SET);
+   uint32_t *words = size > 0 && size % 4 == 0 ? malloc((size_t)size) : NULL;
+   if (words && fread(words, 1, (size_t)size, f) != (size_t)size) {
+      free(words);
+      words = NULL;
+   }
+   fclose(f);
+   *nwords = words ? (size_t)size / 4 : 0;
+   return words;
+}
+
+static int
+cmp_u64(const void *a, const void *b)
+{
+   const uint64_t x = *(const uint64_t *)a, y = *(const uint64_t *)b;
+   return (x > y) - (x < y);
+}
+
+/* p50 and p90 of n values, in microseconds */
+static void
+pct_us(uint64_t *v, unsigned n, double *p50, double *p90)
+{
+   qsort(v, n, sizeof *v, cmp_u64);
+   *p50 = v[n / 2] / 1e3;
+   *p90 = v[n * 9 / 10] / 1e3;
+}
+
+#define BENCH_SHADERS 16
+#define BENCH_WARMUP 20
+#define BENCH_FRAMES 200
+
+static int
+bench_run(struct nmxi_bench *b, const char *what, unsigned passes, unsigned draws, int vary)
+{
+   static uint64_t enc[BENCH_FRAMES], cpu[BENCH_FRAMES], fl[BENCH_FRAMES], wt[BENCH_FRAMES];
+   struct nmxi_bench_frame f;
+   for (unsigned i = 0; i < BENCH_WARMUP; i++)
+      if (nmxi_bench_frame(b, passes, draws, vary, &f)) {
+         printf("%s: frame failed in the warm-up\n", what);
+         return 1;
+      }
+   for (unsigned i = 0; i < BENCH_FRAMES; i++) {
+      if (nmxi_bench_frame(b, passes, draws, vary, &f)) {
+         printf("%s: frame %u failed\n", what, i);
+         return 1;
+      }
+      enc[i] = f.encode_ns;
+      cpu[i] = f.encode_cpu_ns;
+      fl[i] = f.flush_ns;
+      wt[i] = f.wait_ns;
+   }
+   double e50, e90, c50, c90, f50, f90, w50, w90;
+   pct_us(enc, BENCH_FRAMES, &e50, &e90);
+   pct_us(cpu, BENCH_FRAMES, &c50, &c90);
+   pct_us(fl, BENCH_FRAMES, &f50, &f90);
+   pct_us(wt, BENCH_FRAMES, &w50, &w90);
+   printf("%s: %u passes, %u draws, %u pipeline changes per frame, %u frames\n", what, f.passes, f.draws,
+          f.pipeline_changes, BENCH_FRAMES);
+   printf("   encode     p50 %8.1f us  p90 %8.1f us   = %.2f / %.2f us per draw\n", e50, e90, e50 / f.draws,
+          e90 / f.draws);
+   printf("   thread CPU p50 %8.1f us  p90 %8.1f us   = %.2f us per draw\n", c50, c90, c50 / f.draws);
+   printf("   flush      p50 %8.1f us  p90 %8.1f us   (the batch to the kernel)\n", f50, f90);
+   printf("   fence wait p50 %8.1f us  p90 %8.1f us   (nothing is rasterised: submission latency)\n", w50, w90);
+   printf("   CPU per frame (encode + flush) p50 %.2f ms\n", (e50 + f50) / 1e3);
+   return 0;
+}
+
+/* stage 3.5: WindowServer's shaders from the cache dirs, then the CA-like frame through iris */
+static int
+bench_dirs(int count, char **dirs)
+{
+   int fd = open("/dev/dri/renderD128", O_RDWR | O_CLOEXEC);
+   struct nmxi *n = fd >= 0 ? nmxi_open(fd) : NULL;
+   if (!n) {
+      printf("FAIL: iris did not open /dev/dri/renderD128\n");
+      return 1;
+   }
+   printf("iris: %s\n", nmxi_device_name(n));
+   void *vs[BENCH_SHADERS], *fs[BENCH_SHADERS];
+   struct nmxi_shader_use vs_use[BENCH_SHADERS], fs_use[BENCH_SHADERS];
+   unsigned nvs = 0, nfs = 0, heap = 0, other = 0;
+   for (int d = 0; d < count && (nvs < BENCH_SHADERS || nfs < BENCH_SHADERS); d++) {
+      DIR *dh = opendir(dirs[d]);
+      if (!dh)
+         continue;
+      struct dirent *e;
+      while ((e = readdir(dh)) && (nvs < BENCH_SHADERS || nfs < BENCH_SHADERS)) {
+         const size_t len = strlen(e->d_name);
+         if (len < 5 || strcmp(e->d_name + len - 4, ".spv"))
+            continue;
+         char path[2048];
+         snprintf(path, sizeof path, "%s/%s", dirs[d], e->d_name);
+         const int which = spv_stage(path);
+         if (which != 0 && which != 1)
+            continue;
+         if ((which == 0 && nvs == BENCH_SHADERS) || (which == 1 && nfs == BENCH_SHADERS))
+            continue;
+         size_t nwords = 0;
+         uint32_t *words = spv_read(path, &nwords);
+         if (!words)
+            continue;
+         char info[512];
+         struct nmxi_shader_use use;
+         void *cso = nmxi_spirv_shader(n, words, nwords, which, NMXI_SHADER_NO_HEAP, info, sizeof info, &use);
+         free(words);
+         if (!cso) {
+            if (use.rc == -5)
+               heap++;
+            else
+               other++;
+            continue;
+         }
+         if (use.textures || use.samplers || use.images) {
+            /* this frame binds no textures: such a shader would sample nothing */
+            nmxi_delete_shader(n, cso, which);
+            other++;
+            continue;
+         }
+         printf("  %s %.16s: %s\n", which ? "fragment" : "vertex  ", e->d_name, info);
+         if (which == 0) {
+            vs[nvs] = cso;
+            vs_use[nvs++] = use;
+         } else {
+            fs[nfs] = cso;
+            fs_use[nfs++] = use;
+         }
+      }
+      closedir(dh);
+   }
+   printf("shaders: %u vertex, %u fragment (%u fragment shaders left out: they use the bindless heap; %u others)\n",
+          nvs, nfs, heap, other);
+   int bad = 1;
+   struct nmxi_bench *b = nmxi_bench_create(n, 2880, 1920, vs, vs_use, nvs, fs, fs_use, nfs);
+   if (!b) {
+      printf("FAIL: no benchmark (needs at least one vertex and one fragment shader)\n");
+   } else {
+      bad = bench_run(b, "CA-like frame", 36, 160, 1);
+      bad |= bench_run(b, "same frame, state bound once (the floor)", 36, 160, 0);
+      bad |= bench_run(b, "three times the draws", 36, 480, 1);
+      nmxi_bench_destroy(b);
+   }
+   for (unsigned i = 0; i < nvs; i++)
+      nmxi_delete_shader(n, vs[i], 0);
+   for (unsigned i = 0; i < nfs; i++)
+      nmxi_delete_shader(n, fs[i], 1);
+   nmxi_close(n);
+   close(fd);
+   printf("Vulkan path for comparison: 15-19 us of plugin CPU per draw, ~4.4 ms encode per frame (WindowServer)\n");
+   return bad;
+}
+
 int
 main(int argc, char **argv)
 {
@@ -320,6 +480,11 @@ main(int argc, char **argv)
    setvbuf(stderr, NULL, _IONBF, 0);
    signal(SIGSEGV, on_crash); signal(SIGBUS, on_crash); signal(SIGABRT, on_crash); signal(SIGILL, on_crash);
    signal(SIGFPE, on_crash); signal(SIGTRAP, on_crash);
+   if (argc > 2 && !strcmp(argv[1], "--bench")) {
+      const int bad = bench_dirs(argc - 2, argv + 2);
+      printf("%s\n", bad ? "FAIL" : "DONE");
+      return bad;
+   }
    if (argc > 2 && !strcmp(argv[1], "--spv")) {
       /* the modules compile in child processes: the crash handler stays out of their way */
       signal(SIGSEGV, SIG_DFL); signal(SIGBUS, SIG_DFL); signal(SIGABRT, SIG_DFL); signal(SIGILL, SIG_DFL);

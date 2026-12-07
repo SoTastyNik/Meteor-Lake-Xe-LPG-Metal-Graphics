@@ -248,20 +248,29 @@ nmxi_entry_point(const uint32_t *w, size_t n, mesa_shader_stage stage, char *nam
 
 struct pipe_context *nmxi_pipe_context(struct nmxi *n);   /* nmxi.c */
 
-NMXI_EXPORT int
-nmxi_compile_spirv(struct nmxi *n, const uint32_t *words, size_t nwords, int which, char *info, size_t infolen)
+#define NMXI_FAIL(code) do { use->rc = (code); return NULL; } while (0)
+
+/* The shader is kept: iris may compile variants of it later (another framebuffer or blend), from its NIR, so the
+ * GLSL type singleton spirv_to_nir took stays referenced until nmxi_delete_shader. */
+NMXI_EXPORT void *
+nmxi_spirv_shader(struct nmxi *n, const uint32_t *words, size_t nwords, int which, unsigned flags, char *info,
+                  size_t infolen, struct nmxi_shader_use *use)
 {
+   struct nmxi_shader_use spare;
+   if (!use)
+      use = &spare;
+   memset(use, 0, sizeof *use);
    if (info && infolen)
       info[0] = 0;
    struct pipe_context *ctx = nmxi_pipe_context(n);
    if (!ctx)
-      return -1;
+      NMXI_FAIL(-1);
    struct pipe_screen *screen = ctx->screen;
    const mesa_shader_stage stage = which == 0 ? MESA_SHADER_VERTEX : which == 1 ? MESA_SHADER_FRAGMENT : MESA_SHADER_COMPUTE;
    char entry[256];
    if (!nmxi_entry_point(words, nwords, stage, entry, sizeof entry)) {
       snprintf(info, infolen, "no entry point for this stage");
-      return -1;
+      NMXI_FAIL(-1);
    }
 
    const struct spirv_to_nir_options spirv_options = {
@@ -280,7 +289,7 @@ nmxi_compile_spirv(struct nmxi *n, const uint32_t *words, size_t nwords, int whi
    if (!nir) {
       glsl_type_singleton_decref();
       snprintf(info, infolen, "spirv_to_nir failed (entry %s)", entry);
-      return -2;
+      NMXI_FAIL(-2);
    }
 
    /* one function: the entry point */
@@ -352,6 +361,14 @@ nmxi_compile_spirv(struct nmxi *n, const uint32_t *words, size_t nwords, int whi
    nir_shader_gather_info(nir, nir_shader_get_entrypoint(nir));
    nir->info.num_ubos = MAX2(nir->info.num_ubos, slots.max_ubo);
    nir->info.num_ssbos = MAX2(nir->info.num_ssbos, slots.max_ssbo);
+   use->ubos = slots.max_ubo;
+   use->ssbos = slots.max_ssbo;
+   use->textures = BITSET_LAST_BIT(nir->info.textures_used);
+   use->samplers = BITSET_LAST_BIT(nir->info.samplers_used);
+   use->images = nir->info.num_images;
+   use->heap = slots.heap;
+   use->inputs = nir->info.inputs_read;
+   use->outputs = nir->info.outputs_written;
 
    /* what the shader uses, before iris takes the NIR over */
    snprintf(info, infolen, "entry %s: %u UBO, %u SSBO, %u textures, %u samplers, %u images, %u heap, in 0x%llx out 0x%llx%s",
@@ -360,11 +377,19 @@ nmxi_compile_spirv(struct nmxi *n, const uint32_t *words, size_t nwords, int whi
             (unsigned long long)nir->info.inputs_read, (unsigned long long)nir->info.outputs_written,
             slots.bad ? ", BINDINGS OUTSIDE THE MAP" : "");
 
+   if (slots.bad || ((flags & NMXI_SHADER_NO_HEAP) && slots.heap)) {
+      ralloc_free(nir);
+      glsl_type_singleton_decref();
+      NMXI_FAIL(slots.bad ? -4 : -5);
+   }
+
    STEP("finalize_nir\n");
    if (screen->finalize_nir)
       screen->finalize_nir(screen, nir, true);
 
    STEP("create state\n");
+   /* iris compiles the first variant before create_*_state returns (its own fence wait), so this is the compile */
+   const int64_t t0 = os_time_get_nano();
    void *cso;
    if (stage == MESA_SHADER_COMPUTE) {
       const struct pipe_compute_state cs = { .ir_type = PIPE_SHADER_IR_NIR, .prog = nir };
@@ -376,25 +401,43 @@ nmxi_compile_spirv(struct nmxi *n, const uint32_t *words, size_t nwords, int whi
    }
    if (!cso) {
       glsl_type_singleton_decref();
-      return -3;
+      NMXI_FAIL(-3);
    }
-   /* iris compiles on a background queue at create time, and deleting the state does not wait for that job (the
-    * first run of this test freed shaders under the compiler): wait until it is done, and time it */
+   /* and in case a background job is still running: deleting the state does not wait for it (the first run of the
+    * census freed shaders under the compiler) */
    STEP("waiting for the compile\n");
-   const int64_t t0 = os_time_get_nano();
    if (screen->is_parallel_shader_compilation_finished)
       while (!screen->is_parallel_shader_compilation_finished(screen, cso, stage))
          os_time_sleep(50);
    const size_t used = strlen(info);
    if (used < infolen)
       snprintf(info + used, infolen - used, ", compiled in %.1f ms", (os_time_get_nano() - t0) / 1e6);
+   return cso;
+}
+
+NMXI_EXPORT void
+nmxi_delete_shader(struct nmxi *n, void *shader, int which)
+{
+   struct pipe_context *ctx = nmxi_pipe_context(n);
+   if (!ctx || !shader)
+      return;
    STEP("delete\n");
-   if (stage == MESA_SHADER_COMPUTE)
-      ctx->delete_compute_state(ctx, cso);
-   else if (stage == MESA_SHADER_VERTEX)
-      ctx->delete_vs_state(ctx, cso);
+   if (which == 2)
+      ctx->delete_compute_state(ctx, shader);
+   else if (which == 0)
+      ctx->delete_vs_state(ctx, shader);
    else
-      ctx->delete_fs_state(ctx, cso);
+      ctx->delete_fs_state(ctx, shader);
    glsl_type_singleton_decref();
-   return slots.bad ? -4 : 0;
+}
+
+NMXI_EXPORT int
+nmxi_compile_spirv(struct nmxi *n, const uint32_t *words, size_t nwords, int which, char *info, size_t infolen)
+{
+   struct nmxi_shader_use use;
+   void *cso = nmxi_spirv_shader(n, words, nwords, which, 0, info, infolen, &use);
+   if (!cso)
+      return use.rc;
+   nmxi_delete_shader(n, cso, which);
+   return 0;
 }

@@ -31,6 +31,38 @@ int nmxi_draw_test(struct nmxi *n, unsigned w, unsigned h, unsigned *bad_pixels,
  * the translator's bindings turned into Gallium slots, and iris (which compiles it with brw). which: 0 vertex,
  * 1 fragment, 2 kernel. info: the entry point and what it uses. 0 on success, a negative step number on failure. */
 int nmxi_compile_spirv(struct nmxi *n, const uint32_t *words, size_t nwords, int which, char *info, size_t infolen);
+
+/* What a translated shader binds, in Gallium slots (highest slot + 1), and its interface. */
+struct nmxi_shader_use {
+   unsigned ubos, ssbos, textures, samplers, images;
+   unsigned heap;                  /* accesses to the plugin's bindless heap (set 2) */
+   uint64_t inputs, outputs;       /* inputs_read / outputs_written */
+   int rc;                         /* 0, or the negative step that failed (-5: refused, it uses the heap) */
+};
+#define NMXI_SHADER_NO_HEAP 1u     /* refuse a shader that uses the heap, before it is compiled */
+/* Stage 3.5: as nmxi_compile_spirv, but the shader is kept: the pipe_context vs/fs/compute state, or NULL */
+void *nmxi_spirv_shader(struct nmxi *n, const uint32_t *words, size_t nwords, int which, unsigned flags,
+                        char *info, size_t infolen, struct nmxi_shader_use *use);
+void nmxi_delete_shader(struct nmxi *n, void *shader, int which);
+
+/* Stage 3.5, the go/no-go benchmark: CPU per draw for a CoreAnimation-like frame through iris (passes, draws, the
+ * per-draw buffer uploads and state changes of CA) with WindowServer's own shaders. The vertex data is zero, so every
+ * triangle is degenerate: the GPU rasterises nothing and reads no bindless heap, and the numbers are the CPU's. */
+struct nmxi_bench;
+struct nmxi_bench_frame {
+   uint64_t encode_ns;       /* wall time from the first pass to the last draw */
+   uint64_t encode_cpu_ns;   /* this thread's CPU time over the same span */
+   uint64_t flush_ns;        /* ctx->flush: the batch to the kernel */
+   uint64_t wait_ns;         /* the fence: submission to completion */
+   unsigned draws, passes, pipeline_changes;
+};
+struct nmxi_bench *nmxi_bench_create(struct nmxi *n, unsigned w, unsigned h,
+                                     void *const *vs, const struct nmxi_shader_use *vs_use, unsigned nvs,
+                                     void *const *fs, const struct nmxi_shader_use *fs_use, unsigned nfs);
+/* one frame: passes render passes, draws draws; vary 0 binds everything once (the floor), 1 does CA's per-draw work */
+int nmxi_bench_frame(struct nmxi_bench *b, unsigned passes, unsigned draws, int vary, struct nmxi_bench_frame *out);
+void nmxi_bench_destroy(struct nmxi_bench *b);
+
 void nmxi_close(struct nmxi *n);
 
 #ifdef __cplusplus

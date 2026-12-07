@@ -4,7 +4,7 @@
 
 libnmx_iris = shared_library(
   'nmx_iris',
-  files('nmxi.c', 'nmxi_spirv.c'),
+  files('nmxi.c', 'nmxi_spirv.c', 'nmxi_bench.c'),
   include_directories : [
     inc_src, inc_include, inc_util, inc_gallium, inc_gallium_aux, inc_gallium_drivers, inc_gallium_winsys,
   ],
