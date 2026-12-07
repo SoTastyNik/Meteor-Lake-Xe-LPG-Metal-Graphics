@@ -5711,6 +5711,17 @@ brw_from_nir_emit_intrinsic(nir_to_brw_state &ntb,
       assert(instr->intrinsic < nir_num_intrinsics);
       fprintf(stderr, "intrinsic: %s\n", nir_intrinsic_infos[instr->intrinsic].name);
 #endif
+#ifdef __APPLE__
+      /* NullMoth: in a release build the unreachable below let a compiler
+       * thread spin forever on one address (the iris census, a 610 KB
+       * fragment shader).  Name the intrinsic and stop instead.
+       */
+      fprintf(stderr, "brw: unknown intrinsic %s in a %s shader\n",
+              instr->intrinsic < nir_num_intrinsics ?
+                 nir_intrinsic_infos[instr->intrinsic].name : "?",
+              mesa_shader_stage_name(ntb.s.stage));
+      abort();
+#endif
       UNREACHABLE("unknown intrinsic");
    }
 }

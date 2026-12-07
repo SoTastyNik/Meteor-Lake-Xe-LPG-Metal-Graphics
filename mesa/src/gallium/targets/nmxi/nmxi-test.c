@@ -164,12 +164,35 @@ copy_file(const char *from, const char *to)
       fclose(out);
 }
 
+/* the module once more with the compiler's own trace (INTEL_DEBUG for its stage) into log, killed after kHangSeconds */
+static void
+spv_traced(const char *path, int which, const char *log)
+{
+   const pid_t pid = fork();
+   if (pid == 0) {
+      int devnull = open("/dev/null", O_WRONLY);
+      dup2(devnull, 1);
+      _exit(spv_child(path, which, log, which == 0 ? "vs" : which == 1 ? "fs" : "cs"));
+   }
+   if (pid < 0)
+      return;
+   int status = 0;
+   for (int waited_ms = 0; waitpid(pid, &status, WNOHANG) == 0; waited_ms += 100) {
+      if (waited_ms >= kHangSeconds * 1000) {
+         kill(pid, SIGKILL);
+         waitpid(pid, &status, 0);
+         return;
+      }
+      usleep(100 * 1000);
+   }
+}
+
 static int
 spv_dirs(const char *self_dir, int count, char **dirs)
 {
    unsigned ok[3] = { 0 }, failed[3] = { 0 }, crashed[3] = { 0 }, not_spirv = 0, no_entry = 0;
    unsigned hangs[3] = { 0 };
-   bool analysed[3] = { false }, hang_traced[3] = { false };
+   bool analysed[3] = { false }, hang_traced[3] = { false }, hang_logged[3] = { false };
    const char *err_path = "/tmp/nmxi-child.err";
    for (int d = 0; d < count; d++) {
       DIR *dh = opendir(dirs[d]);
@@ -244,6 +267,14 @@ spv_dirs(const char *self_dir, int count, char **dirs)
             print_err_steps(err_path, 4);
             kill(pid, SIGKILL);
             waitpid(pid, &status, 0);
+            if (hang_traced[which] && !hang_logged[which]) {
+               /* and its NIR as the compiler got it: INTEL_DEBUG prints the final form before code generation */
+               hang_logged[which] = true;
+               char log[2048];
+               snprintf(log, sizeof log, "%s/hang-%s-intel-debug.log", self_dir, kStage[which]);
+               spv_traced(path, which, log);
+               printf("      first %s hang: compiler trace in %s\n", kStage[which], log);
+            }
             continue;
          }
          waitpid(pid, &status, 0);
@@ -257,14 +288,7 @@ spv_dirs(const char *self_dir, int count, char **dirs)
                char log[2048], copy[2048];
                snprintf(log, sizeof log, "%s/crash-%s-intel-debug.log", self_dir, kStage[which]);
                snprintf(copy, sizeof copy, "%s/crash-%s-%s", self_dir, kStage[which], e->d_name);
-               const pid_t again = fork();
-               if (again == 0) {
-                  int devnull = open("/dev/null", O_WRONLY);
-                  dup2(devnull, 1);
-                  _exit(spv_child(path, which, log, which == 0 ? "vs" : which == 1 ? "fs" : "cs"));
-               }
-               int st2 = 0;
-               waitpid(again, &st2, 0);
+               spv_traced(path, which, log);
                copy_file(path, copy);
                printf("      first %s crash: compiler trace in %s, module copied to %s\n", kStage[which], log, copy);
             }
