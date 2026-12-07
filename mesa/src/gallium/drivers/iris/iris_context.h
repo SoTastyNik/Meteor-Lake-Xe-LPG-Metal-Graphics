@@ -1293,6 +1293,12 @@ void iris_nmx_heap_use(struct pipe_context *ctx, bool compute);
 uint64_t iris_nmx_resource_address(struct pipe_resource *res);
 /* a buffer's CPU pointer, persistent and coherent (no context, no synchronisation: Metal's shared storage) */
 void *iris_nmx_buffer_map(struct pipe_resource *res);
+/* a resource over backing's memory at offset (iris_resource.c) */
+struct pipe_resource *iris_nmx_resource_on(struct pipe_screen *pscreen, const struct pipe_resource *templ,
+                                           struct pipe_resource *backing, uint64_t offset,
+                                           uint64_t modifier, uint32_t row_pitch);
+bool iris_nmx_texture_layout(struct pipe_screen *pscreen, const struct pipe_resource *templ,
+                             uint64_t *size, uint64_t *align);
 #endif
 
 void iris_lost_context_state(struct iris_batch *batch);

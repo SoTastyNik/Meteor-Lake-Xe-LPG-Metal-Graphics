@@ -11,7 +11,8 @@
  * One iris screen and context per process (nmxi_open on the NullMoth render node). Every function the plugin's
  * Objective-C side may call from any thread takes g_be.lock around the context; screen calls need no lock.
  *
- * 4.2a: the device, buffers; images, views, samplers, image data, the bindless heap.
+ * 4.2a: the device, buffers; images, views, samplers, image data, the bindless heap; heaps and what is placed
+ * in them, imported pages, textures over buffers (IOSurfaces).
  * SPDX-License-Identifier: MIT
  */
 #include <fcntl.h>
@@ -31,12 +32,18 @@
 #include "pipe/p_defines.h"
 #include "pipe/p_screen.h"
 #include "pipe/p_state.h"
+#include "drm-uapi/drm_fourcc.h"
 #include "util/box.h"
 #include "util/u_inlines.h"
 #include "vulkan/util/vk_format.h"
 
 /* iris (iris_context.c, NullMoth additions) */
 uint64_t iris_nmx_resource_address(struct pipe_resource *res);
+struct pipe_resource *iris_nmx_resource_on(struct pipe_screen *pscreen, const struct pipe_resource *templ,
+                                           struct pipe_resource *backing, uint64_t offset,
+                                           uint64_t modifier, uint32_t row_pitch);
+bool iris_nmx_texture_layout(struct pipe_screen *pscreen, const struct pipe_resource *templ,
+                             uint64_t *size, uint64_t *align);
 void *iris_nmx_buffer_map(struct pipe_resource *res);
 uint32_t iris_nmx_heap_slots(struct pipe_screen *pscreen);
 bool iris_nmx_heap_set(struct pipe_context *ctx, uint32_t slot, struct pipe_sampler_view *view);
@@ -269,7 +276,7 @@ nmxi_be_vk_buffer_address(nvk_buffer *b)
       return 0;
    if (__atomic_load_n(&b->bda_buf, __ATOMIC_ACQUIRE) == b->buf)
       return __atomic_load_n(&b->bda, __ATOMIC_RELAXED);
-   const uint64_t a = iris_nmx_resource_address(b->buf) + b->moff;
+   const uint64_t a = iris_nmx_resource_address(b->buf);   /* a placed buffer's offset is in its resource already */
    __atomic_store_n(&b->bda, a, __ATOMIC_RELAXED);
    __atomic_store_n(&b->bda_buf, b->buf, __ATOMIC_RELEASE);
    return a;
@@ -370,9 +377,10 @@ be_view_locked(struct pipe_resource *res, enum pipe_format format, enum pipe_tex
 
 static void be_view_forget(void *view);
 
-int
-nmxi_be_vk_image_create_typed(uint32_t w, uint32_t h, uint32_t vkfmt, uint32_t bpp, int a8, uint32_t mips, int storage,
-                              uint32_t mtl_type, uint32_t layers, nvk_image *out)
+/* a texture, its own memory or placed in a heap at offset (heap NULL: its own) */
+static int
+be_image_make(uint32_t w, uint32_t h, uint32_t vkfmt, uint32_t bpp, int a8, uint32_t mips, int storage, uint32_t mtl_type,
+              uint32_t layers, nvk_heap *heap, size_t offset, nvk_image *out)
 {
    memset(out, 0, sizeof *out);
    if (!layers || (mtl_type < 2 && h != 1) || mtl_type == 4 || mtl_type > 7 ||
@@ -401,9 +409,21 @@ nmxi_be_vk_image_create_typed(uint32_t w, uint32_t h, uint32_t vkfmt, uint32_t b
       .bind = PIPE_BIND_SAMPLER_VIEW | (compressed ? 0 : PIPE_BIND_RENDER_TARGET) | (storage ? PIPE_BIND_SHADER_IMAGE : 0),
       .usage = PIPE_USAGE_DEFAULT,
    };
-   struct pipe_resource *res = g_be.screen->resource_create(g_be.screen, &templ);
+   struct pipe_resource *res;
+   if (heap) {
+      uint64_t need = 0, align = 0;
+      if (!heap->mem || !iris_nmx_texture_layout(g_be.screen, &templ, &need, &align) || offset % align ||
+          offset + need > heap->size) {
+         BE_LOG("image_create(placed): %ux%u VkFormat %u needs %llu B aligned %llu at %zu of a %zu-byte heap - refused",
+                w, h, vkfmt, (unsigned long long)need, (unsigned long long)align, offset, heap->size);
+         return -1;
+      }
+      res = iris_nmx_resource_on(g_be.screen, &templ, heap->mem, offset, DRM_FORMAT_MOD_INVALID, 0);
+   } else {
+      res = g_be.screen->resource_create(g_be.screen, &templ);
+   }
    if (!res) {
-      BE_LOG("image_create: resource_create refused %ux%u x%u, VkFormat %u, %u level(s)", w, h, layers, vkfmt, mips);
+      BE_LOG("image_create: no resource for %ux%u x%u, VkFormat %u, %u level(s)", w, h, layers, vkfmt, mips);
       return -1;
    }
    pthread_mutex_lock(&g_be.lock);
@@ -429,9 +449,31 @@ nmxi_be_vk_image_create_typed(uint32_t w, uint32_t h, uint32_t vkfmt, uint32_t b
    out->layers = layers;
    out->samples = 1;
    out->sysmem = 1;
-   out->alloc = (size_t)bytes;
-   atomic_fetch_add(&g_be.alloc_bytes, bytes);
+   if (heap) {
+      out->placed = 1;   /* the heap owns the memory */
+      out->mem = heap->mem;
+   } else {
+      out->alloc = (size_t)bytes;
+      atomic_fetch_add(&g_be.alloc_bytes, bytes);
+   }
    return 0;
+}
+
+int
+nmxi_be_vk_image_create_typed(uint32_t w, uint32_t h, uint32_t vkfmt, uint32_t bpp, int a8, uint32_t mips, int storage,
+                              uint32_t mtl_type, uint32_t layers, nvk_image *out)
+{
+   return be_image_make(w, h, vkfmt, bpp, a8, mips, storage, mtl_type, layers, NULL, 0, out);
+}
+
+int
+nmxi_be_vk_image_create_typed_placed(uint32_t w, uint32_t h, uint32_t vkfmt, uint32_t bpp, int a8, uint32_t mips,
+                                     int storage, uint32_t mtl_type, uint32_t layers, nvk_heap *heap, size_t offset,
+                                     nvk_image *out)
+{
+   if (!heap)
+      return -1;
+   return be_image_make(w, h, vkfmt, bpp, a8, mips, storage, mtl_type, layers, heap, offset, out);
 }
 
 void
@@ -849,4 +891,197 @@ be_view_forget(void *view)
       be_heap_free_locked(slot);
    }
    pthread_mutex_unlock(&g_heap.lock);
+}
+
+/* ---------------------------------------------------------------- heaps and what is placed in them */
+
+/* a Metal heap: one buffer the size of the heap; nvk_heap.mem is its resource, .map its CPU pointer when host-visible */
+int
+nmxi_be_vk_heap_create(size_t size, int host_visible, nvk_heap *out)
+{
+   memset(out, 0, sizeof *out);
+   nvk_buffer b;
+   if (nmxi_be_vk_buffer_create(size, host_visible, &b))
+      return -1;
+   out->mem = b.buf;
+   out->map = b.map;
+   out->size = size;
+   out->memtype = host_visible ? 1 : 0;
+   out->host_visible = host_visible;
+   return 0;
+}
+
+void
+nmxi_be_vk_heap_destroy(nvk_heap *h)
+{
+   if (!h || !h->mem)
+      return;
+   nvk_buffer b = { .buf = h->mem, .mem = h->mem, .map = h->map, .size = h->size, .alloc = h->size };
+   nmxi_be_vk_buffer_destroy(&b);   /* what is placed in it holds its own reference to the memory */
+   memset(h, 0, sizeof *h);
+}
+
+int
+nmxi_be_vk_buffer_create_placed(size_t size, nvk_heap *heap, size_t offset, nvk_buffer *out)
+{
+   memset(out, 0, sizeof *out);
+   if (nmxi_be_vk_init() || !heap || !heap->mem || !size || offset + size > heap->size || size > UINT32_MAX)
+      return -1;
+   const struct pipe_resource templ = {
+      .target = PIPE_BUFFER, .format = PIPE_FORMAT_R8_UNORM,
+      .width0 = (unsigned)size, .height0 = 1, .depth0 = 1, .array_size = 1,
+      .bind = BE_BUFFER_BIND, .usage = PIPE_USAGE_DEFAULT,
+   };
+   struct pipe_resource *res = iris_nmx_resource_on(g_be.screen, &templ, heap->mem, offset, DRM_FORMAT_MOD_INVALID, 0);
+   if (!res)
+      return -1;
+   out->buf = res;
+   out->mem = heap->mem;
+   out->placed = 1;
+   out->moff = offset;
+   out->size = size;
+   out->sysmem = 1;
+   out->memtype1 = heap->memtype + 1;
+   out->map = heap->map ? (char *)heap->map + offset : NULL;
+   return 0;
+}
+
+/* the caller's own pages as a buffer (userptr): Metal's newBufferWithBytesNoCopy */
+int
+nmxi_be_vk_buffer_import_host(void *ptr, size_t size, nvk_buffer *out)
+{
+   memset(out, 0, sizeof *out);
+   if (nmxi_be_vk_init() || !ptr || !size || size > UINT32_MAX || ((uintptr_t)ptr & 4095) || (size & 4095))
+      return -1;
+   const struct pipe_resource templ = {
+      .target = PIPE_BUFFER, .format = PIPE_FORMAT_R8_UNORM,
+      .width0 = (unsigned)size, .height0 = 1, .depth0 = 1, .array_size = 1,
+      .bind = BE_BUFFER_BIND, .usage = PIPE_USAGE_STAGING,
+   };
+   struct pipe_resource *res = g_be.screen->resource_from_user_memory(g_be.screen, &templ, ptr);
+   if (!res) {
+      static int said;
+      if (!said++)
+         BE_LOG("the caller's pages at %p (%zu bytes) could not be imported", ptr, size);
+      return -1;
+   }
+   out->buf = res;
+   out->mem = res;
+   out->map = ptr;
+   out->size = size;
+   out->alloc = size;
+   out->imported = 1;
+   out->sysmem = 1;
+   out->memtype1 = 2;
+   atomic_fetch_add(&g_be.alloc_bytes, size);
+   return 0;
+}
+
+/* a 2D texture over a buffer's memory: linear (modifier 0) or the given DRM layout (Tile4: WindowServer's surfaces) */
+int
+nmxi_be_vk_image_create_buffer_alias_mod(uint32_t w, uint32_t h, uint32_t vkfmt, uint32_t bpp, int a8, int storage,
+                                         int render, const nvk_buffer *b, size_t offset, size_t row_pitch,
+                                         uint64_t modifier, nvk_image *out)
+{
+   memset(out, 0, sizeof *out);
+   if (nmxi_be_vk_init() || !b || !b->buf || !w || !h)
+      return -1;
+   uint32_t bw, bh, block;
+   if (be_format_block(vkfmt, &bw, &bh, &block))
+      return -1;
+   if (!bpp)
+      bpp = 4;
+   const int tiled = modifier != 0;
+   if (row_pitch < (size_t)w * bpp || row_pitch > UINT32_MAX || row_pitch % bpp || row_pitch % (tiled ? 128 : 32) ||
+       offset > b->size || (size_t)row_pitch * (tiled ? ((h + 31u) & ~31u) : h) > b->size - offset) {
+      BE_LOG("buffer texture: %ux%u at offset %zu pitch %zu does not fit the %zu-byte buffer", w, h, offset, row_pitch,
+             b->size);
+      return -1;
+   }
+   const enum pipe_format format = be_format(vkfmt);
+   if (format == PIPE_FORMAT_NONE)
+      return -1;
+   storage = storage && !a8 && nmxi_be_vk_format_is_storage(vkfmt);
+   const struct pipe_resource templ = {
+      .target = PIPE_TEXTURE_2D, .format = format,
+      .width0 = w, .height0 = h, .depth0 = 1, .array_size = 1,
+      .bind = PIPE_BIND_SAMPLER_VIEW | (render ? PIPE_BIND_RENDER_TARGET : 0) | (storage ? PIPE_BIND_SHADER_IMAGE : 0) |
+              (tiled ? 0 : PIPE_BIND_LINEAR),
+      .usage = PIPE_USAGE_DEFAULT,
+   };
+   struct pipe_resource *res = iris_nmx_resource_on(g_be.screen, &templ, b->buf, offset,
+                                                    tiled ? modifier : DRM_FORMAT_MOD_LINEAR, (uint32_t)row_pitch);
+   if (!res) {
+      BE_LOG("buffer texture: iris refused %ux%u VkFormat %u modifier 0x%llx pitch %zu", w, h, vkfmt,
+             (unsigned long long)modifier, row_pitch);
+      return -1;
+   }
+   pthread_mutex_lock(&g_be.lock);
+   struct pipe_sampler_view *view = be_view_locked(res, format, PIPE_TEXTURE_2D, a8, 0, 1, 0, 1, NULL);
+   pthread_mutex_unlock(&g_be.lock);
+   if (!view) {
+      pipe_resource_reference(&res, NULL);
+      return -1;
+   }
+   out->img = res;
+   out->mem = b->mem;
+   out->view = view;
+   out->placed = 1;   /* the buffer owns the memory */
+   out->w = w;
+   out->h = h;
+   out->mips = 1;
+   out->layers = 1;
+   out->fmt = vkfmt;
+   out->bpp = bpp;
+   out->bw = out->bh = 1;
+   out->storage = storage ? 1 : 0;
+   out->mtl_type = 2;
+   out->samples = 1;
+   out->sysmem = 1;
+   out->tiling = tiled ? 2 : 1;
+   return 0;
+}
+
+int
+nmxi_be_vk_image_create_buffer_alias(uint32_t w, uint32_t h, uint32_t vkfmt, uint32_t bpp, int a8, int storage,
+                                     int render, const nvk_buffer *b, size_t offset, size_t row_pitch, nvk_image *out)
+{
+   return nmxi_be_vk_image_create_buffer_alias_mod(w, h, vkfmt, bpp, a8, storage, render, b, offset, row_pitch, 0, out);
+}
+
+/* what a texture placed in a heap takes, as iris lays it out */
+int
+nmxi_be_vk_image_size_align(uint32_t w, uint32_t h, uint32_t vkfmt, uint32_t mips, uint32_t mtl_type, uint32_t layers,
+                            int depth_attachment, int storage, size_t *out_size, size_t *out_align)
+{
+   if (nmxi_be_vk_init())
+      return -1;
+   const enum pipe_format format = be_format(vkfmt);
+   if (format == PIPE_FORMAT_NONE || !layers)
+      return -1;
+   uint32_t bw, bh, block;
+   const int compressed = be_format_block(vkfmt, &bw, &bh, &block);
+   const struct pipe_resource templ = {
+      .target = be_target(mtl_type), .format = format,
+      .width0 = w, .height0 = h, .depth0 = mtl_type == 7 ? layers : 1,
+      .array_size = mtl_type == 7 ? 1 : layers,
+      .last_level = mips ? mips - 1 : 0,
+      .bind = PIPE_BIND_SAMPLER_VIEW | (depth_attachment ? PIPE_BIND_DEPTH_STENCIL : compressed ? 0 : PIPE_BIND_RENDER_TARGET) |
+              (storage && !compressed ? PIPE_BIND_SHADER_IMAGE : 0),
+      .usage = PIPE_USAGE_DEFAULT,
+   };
+   uint64_t size = 0, align = 0;
+   if (!iris_nmx_texture_layout(g_be.screen, &templ, &size, &align))
+      return -1;
+   *out_size = (size_t)size;
+   *out_align = (size_t)(align ? align : 4096);
+   return 0;
+}
+
+/* a placed texture already checked its size against the heap when it was made */
+int
+nmxi_be_vk_image_placed_fits(const nvk_image *img, size_t len)
+{
+   (void)len;
+   return img && img->img;
 }

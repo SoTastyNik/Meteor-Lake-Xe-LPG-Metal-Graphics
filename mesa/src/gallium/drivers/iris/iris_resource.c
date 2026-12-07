@@ -2950,3 +2950,62 @@ iris_init_resource_functions(struct pipe_context *ctx)
    ctx->clear_buffer = u_default_clear_buffer;
    ctx->texture_subdata = iris_texture_subdata;
 }
+
+#ifdef __APPLE__
+/**
+ * NullMoth (the Metal plugin's iris backend): a resource over another one's
+ * memory - a buffer or texture placed in a Metal heap, a texture over a
+ * buffer (an IOSurface's pages, Tile4 for WindowServer's zero copy).  It
+ * shares the backing BO from backing's start + offset; a texture takes the
+ * given DRM modifier and row pitch (DRM_FORMAT_MOD_INVALID / 0: iris
+ * chooses) and has no aux: the layout belongs to whoever owns the memory.
+ */
+struct pipe_resource *
+iris_nmx_resource_on(struct pipe_screen *pscreen,
+                     const struct pipe_resource *templ,
+                     struct pipe_resource *backing, uint64_t offset,
+                     uint64_t modifier, uint32_t row_pitch)
+{
+   struct iris_screen *screen = (struct iris_screen *)pscreen;
+   struct iris_resource *base = (struct iris_resource *)backing;
+   if (!base || !base->bo)
+      return NULL;
+   struct iris_resource *res = iris_alloc_resource(pscreen, templ);
+   if (!res)
+      return NULL;
+   res->external_format = templ->format;
+   res->internal_format = templ->format;
+   if (templ->target == PIPE_BUFFER) {
+      util_range_add(&res->base.b, &res->valid_buffer_range, 0, templ->width0);
+   } else if (!iris_resource_configure_main(screen, res, templ, modifier, row_pitch)) {
+      iris_resource_destroy(pscreen, &res->base.b);
+      return NULL;
+   }
+   res->bo = base->bo;
+   iris_bo_reference(res->bo);
+   res->offset = base->offset + offset;
+   return &res->base.b;
+}
+
+/**
+ * NullMoth: the size and alignment iris lays a texture out with (main
+ * surface only, as iris_nmx_resource_on places it), without memory.
+ */
+bool
+iris_nmx_texture_layout(struct pipe_screen *pscreen,
+                        const struct pipe_resource *templ,
+                        uint64_t *size, uint64_t *align)
+{
+   struct iris_screen *screen = (struct iris_screen *)pscreen;
+   struct iris_resource *res = iris_alloc_resource(pscreen, templ);
+   if (!res)
+      return false;
+   const bool ok = iris_resource_configure_main(screen, res, templ, DRM_FORMAT_MOD_INVALID, 0);
+   if (ok) {
+      *size = res->surf.size_B;
+      *align = res->surf.alignment_B;
+   }
+   iris_resource_destroy(pscreen, &res->base.b);
+   return ok;
+}
+#endif

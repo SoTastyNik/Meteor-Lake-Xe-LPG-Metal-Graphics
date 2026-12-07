@@ -51,3 +51,14 @@
 #define NMXI_HAVE_vk_bindless_put 1
 #define NMXI_HAVE_vk_bindless_drop 1
 #define NMXI_HAVE_vk_bindless_rewrite 1
+
+/* 4.2a: heaps, placed buffers and textures, imported pages, textures over buffers */
+#define NMXI_HAVE_vk_heap_create 1
+#define NMXI_HAVE_vk_heap_destroy 1
+#define NMXI_HAVE_vk_buffer_create_placed 1
+#define NMXI_HAVE_vk_buffer_import_host 1
+#define NMXI_HAVE_vk_image_create_buffer_alias_mod 1
+#define NMXI_HAVE_vk_image_create_buffer_alias 1
+#define NMXI_HAVE_vk_image_size_align 1
+#define NMXI_HAVE_vk_image_placed_fits 1
+#define NMXI_HAVE_vk_image_create_typed_placed 1
