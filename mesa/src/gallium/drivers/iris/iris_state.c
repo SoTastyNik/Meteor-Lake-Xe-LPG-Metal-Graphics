@@ -883,6 +883,17 @@ init_state_base_address(struct iris_batch *batch)
          sba.IndirectObjectBufferSize = 0xfffff;
          sba.InstructionBufferSize    = 0xfffff;
          sba.DynamicStateBufferSize   = 0xfffff;
+
+#if GFX_VERx10 >= 125 && defined(__APPLE__)
+         /* NullMoth: the Metal plugin's bindless texture heap; on Gfx12.5
+          * the size is in bytes (minus one), as ANV programs it.
+          */
+         if (batch->screen->nmx_heap_bo) {
+            sba.BindlessSurfaceStateBaseAddressModifyEnable = true;
+            sba.BindlessSurfaceStateBaseAddress = ro_bo(batch->screen->nmx_heap_bo, 0);
+            sba.BindlessSurfaceStateSize = batch->screen->nmx_heap_slots * 64 - 1;
+         }
+#endif
       }
    }
 
@@ -5812,6 +5823,61 @@ use_surface(struct iris_context *ice,
       return use_surface_state(batch, &surf->surface_state, aux_usage);
    }
 }
+
+#if GFX_VERx10 >= 125 && defined(__APPLE__)
+/**
+ * NullMoth: a slot of the bindless heap gets the view's SURFACE_STATE for
+ * the aux usage iris samples it with (iris fills the CPU copies of every aux
+ * variant when it makes the view), or a null surface.
+ */
+static void
+iris_nmx_heap_write(struct iris_context *ice, uint32_t slot, struct iris_sampler_view *isv)
+{
+   struct iris_screen *screen = (struct iris_screen *)ice->ctx.screen;
+   uint32_t *dst = screen->nmx_heap_map + slot * (64 / 4);
+   if (!isv) {
+      isl_null_fill_state(&screen->isl_dev, dst, .size = isl_extent3d(1, 1, 1));
+      return;
+   }
+   const enum isl_aux_usage aux_usage =
+      iris_resource_texture_aux_usage(ice, isv->res, isv->view.format,
+                                      isv->view.base_level, isv->view.levels);
+   memcpy(dst, (const uint8_t *)isv->surface_state.cpu +
+               surf_state_offset_for_aux(isv->surface_state.aux_usages, aux_usage),
+          64);
+}
+
+/**
+ * NullMoth, at the start of a pass: every texture in the heap resolved for
+ * the aux usage its slot samples it with, and pinned for sampler reads,
+ * which brings the cache barriers its last writes need.  (A new batch makes
+ * them resident by itself, in iris_batch_reset.)
+ */
+static void
+iris_nmx_heap_pin(struct iris_context *ice, struct iris_batch *batch)
+{
+   if (!ice->nmx_heap.views)
+      return;
+   for (uint32_t i = 0; i < ice->nmx_heap.count; i++) {
+      struct iris_sampler_view *isv =
+         (struct iris_sampler_view *)ice->nmx_heap.views[ice->nmx_heap.dense[i]];
+      iris_resource_prepare_texture(ice, isv->res, isv->view.format,
+                                    isv->view.base_level, isv->view.levels,
+                                    isv->view.base_array_layer, isv->view.array_len);
+   }
+   iris_batch_sync_region_start(batch);
+   for (uint32_t i = 0; i < ice->nmx_heap.count; i++) {
+      struct iris_sampler_view *isv =
+         (struct iris_sampler_view *)ice->nmx_heap.views[ice->nmx_heap.dense[i]];
+      if (isv->res->aux.clear_color_bo)
+         iris_use_pinned_bo(batch, isv->res->aux.clear_color_bo, false, IRIS_DOMAIN_SAMPLER_READ);
+      if (isv->res->aux.bo)
+         iris_use_pinned_bo(batch, isv->res->aux.bo, false, IRIS_DOMAIN_SAMPLER_READ);
+      iris_use_pinned_bo(batch, isv->res->bo, false, IRIS_DOMAIN_SAMPLER_READ);
+   }
+   iris_batch_sync_region_end(batch);
+}
+#endif
 
 static uint64_t
 use_sampler_view(struct iris_context *ice,
@@ -11196,6 +11262,10 @@ genX(init_screen_state)(struct iris_screen *screen)
 {
    assert(screen->devinfo->verx10 == GFX_VERx10);
    screen->vtbl.destroy_state = iris_destroy_state;
+#if GFX_VERx10 >= 125 && defined(__APPLE__)
+   screen->vtbl.nmx_heap_write = iris_nmx_heap_write;
+   screen->vtbl.nmx_heap_pin = iris_nmx_heap_pin;
+#endif
    screen->vtbl.init_render_context = iris_init_render_context;
    screen->vtbl.init_compute_context = iris_init_compute_context;
    screen->vtbl.init_copy_context = iris_init_copy_context;

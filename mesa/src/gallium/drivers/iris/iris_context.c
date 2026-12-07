@@ -7,6 +7,8 @@
 #include <time.h>
 #include "pipe/p_defines.h"
 #include "pipe/p_state.h"
+#include <stdlib.h>
+#include <string.h>
 #include "util/u_debug.h"
 #include "util/ralloc.h"
 #include "util/u_inlines.h"
@@ -174,6 +176,12 @@ iris_destroy_context(struct pipe_context *ctx)
       u_upload_destroy(ctx->const_uploader);
 
    clear_dirty_dmabuf_set(ice);
+
+#ifdef __APPLE__
+   free(ice->nmx_heap.views);
+   free(ice->nmx_heap.dense);
+   free(ice->nmx_heap.pos);
+#endif
 
    screen->vtbl.destroy_state(ice);
 
@@ -366,3 +374,62 @@ iris_create_context(struct pipe_screen *pscreen, void *priv, unsigned flags)
                                   },
                                   &ice->thrctx);
 }
+
+#ifdef __APPLE__
+/*
+ * NullMoth: the Metal plugin's bindless texture heap.  The context passed in
+ * is iris's own (the plugin does not ask for a threaded context).
+ */
+uint32_t
+iris_nmx_heap_slots(struct pipe_screen *pscreen)
+{
+   return ((struct iris_screen *)pscreen)->nmx_heap_slots;
+}
+
+bool
+iris_nmx_heap_set(struct pipe_context *ctx, uint32_t slot, struct pipe_sampler_view *view)
+{
+   struct iris_context *ice = (struct iris_context *)ctx;
+   struct iris_screen *screen = (struct iris_screen *)ctx->screen;
+   if (slot >= screen->nmx_heap_slots || !screen->vtbl.nmx_heap_write)
+      return false;
+
+   if (!ice->nmx_heap.views) {
+      const uint32_t n = screen->nmx_heap_slots;
+      ice->nmx_heap.views = calloc(n, sizeof(*ice->nmx_heap.views));
+      ice->nmx_heap.dense = malloc(n * sizeof(*ice->nmx_heap.dense));
+      ice->nmx_heap.pos = malloc(n * sizeof(*ice->nmx_heap.pos));
+      if (!ice->nmx_heap.views || !ice->nmx_heap.dense || !ice->nmx_heap.pos) {
+         free(ice->nmx_heap.views);
+         free(ice->nmx_heap.dense);
+         free(ice->nmx_heap.pos);
+         memset(&ice->nmx_heap, 0, sizeof(ice->nmx_heap));
+         return false;
+      }
+   }
+
+   /* the dense list: a slot joins it when it gets a view, leaves it when cleared */
+   const bool had = ice->nmx_heap.views[slot] != NULL;
+   if (view && !had) {
+      ice->nmx_heap.pos[slot] = ice->nmx_heap.count;
+      ice->nmx_heap.dense[ice->nmx_heap.count++] = slot;
+   } else if (!view && had) {
+      const uint32_t at = ice->nmx_heap.pos[slot];
+      const uint32_t last = ice->nmx_heap.dense[--ice->nmx_heap.count];
+      ice->nmx_heap.dense[at] = last;
+      ice->nmx_heap.pos[last] = at;
+   }
+   ice->nmx_heap.views[slot] = view;
+   screen->vtbl.nmx_heap_write(ice, slot, (struct iris_sampler_view *)view);
+   return true;
+}
+
+void
+iris_nmx_heap_use(struct pipe_context *ctx, bool compute)
+{
+   struct iris_context *ice = (struct iris_context *)ctx;
+   struct iris_screen *screen = (struct iris_screen *)ctx->screen;
+   if (screen->vtbl.nmx_heap_pin && ice->nmx_heap.count)
+      screen->vtbl.nmx_heap_pin(ice, &ice->batches[compute ? IRIS_BATCH_COMPUTE : IRIS_BATCH_RENDER]);
+}
+#endif

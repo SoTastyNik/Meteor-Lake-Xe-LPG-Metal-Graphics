@@ -481,6 +481,28 @@ iris_batch_reset(struct iris_batch *batch)
     */
    add_bo_to_batch(batch, screen->workaround_bo, false);
 
+#ifdef __APPLE__
+   /* NullMoth: the bindless heap, and every texture written into it, are
+    * resident in every batch - also in one that a full batch started in the
+    * middle of a pass.  Residency only here: the resolves and cache
+    * barriers come with iris_nmx_heap_use() at the start of each pass.
+    */
+   if (screen->nmx_heap_bo) {
+      add_bo_to_batch(batch, screen->nmx_heap_bo, false);
+      for (uint32_t i = 0; batch->ice && i < batch->ice->nmx_heap.count; i++) {
+         const struct iris_sampler_view *isv = (const struct iris_sampler_view *)
+            batch->ice->nmx_heap.views[batch->ice->nmx_heap.dense[i]];
+         struct iris_bo *bos[3] = { isv->res->bo, isv->res->aux.bo, isv->res->aux.clear_color_bo };
+         for (unsigned b = 0; b < 3; b++) {
+            if (bos[b] && find_exec_index(batch, bos[b]) == -1) {
+               ensure_exec_obj_space(batch, 1);
+               add_bo_to_batch(batch, bos[b], false);
+            }
+         }
+      }
+   }
+#endif
+
    iris_batch_maybe_noop(batch);
 
    u_trace_init(&batch->trace, &batch->ice->ds.trace_context);

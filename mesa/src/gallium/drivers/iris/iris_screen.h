@@ -32,6 +32,7 @@ typedef struct nir_builder nir_builder;
 typedef struct nir_shader nir_shader;
 
 struct u_trace;
+struct iris_sampler_view;
 
 #define READ_ONCE(x) (*(volatile __typeof__(x) *)&(x))
 #define WRITE_ONCE(x, v) *(volatile __typeof__(x) *)&(x) = (v)
@@ -143,6 +144,11 @@ struct iris_vtable {
    void (*disable_rhwo_optimization)(struct iris_batch *batch, bool disable);
 
    unsigned (*call_generation_shader)(struct iris_screen *screen, nir_builder *b);
+#ifdef __APPLE__
+   /* NullMoth: the Metal plugin's bindless texture heap (iris_nmx_heap_*) */
+   void (*nmx_heap_write)(struct iris_context *ice, uint32_t slot, struct iris_sampler_view *isv);
+   void (*nmx_heap_pin)(struct iris_context *ice, struct iris_batch *batch);
+#endif
 };
 
 struct iris_address {
@@ -256,6 +262,19 @@ struct iris_screen {
     */
    struct iris_bo *workaround_bo;
    struct iris_address workaround_address;
+
+#ifdef __APPLE__
+   /**
+    * NullMoth: the Metal plugin's bindless texture heap - one SURFACE_STATE
+    * per slot, every slot a null surface until a texture is written to it.
+    * Bindless Surface State Base Address points at its start, so a slot's
+    * bindless handle is slot * 64.  Gfx12.5+ only.
+    */
+   struct iris_bo *nmx_heap_bo;
+#define IRIS_NMX_HEAP_SLOTS 131072   /* the plugin's NVMTL_BINDLESS_SLOTS */
+   uint32_t *nmx_heap_map;
+   uint32_t nmx_heap_slots;
+#endif
 
    struct util_queue shader_compiler_queue;
 

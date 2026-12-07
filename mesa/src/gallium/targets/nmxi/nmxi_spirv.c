@@ -441,3 +441,43 @@ nmxi_compile_spirv(struct nmxi *n, const uint32_t *words, size_t nwords, int whi
    nmxi_delete_shader(n, cso, which);
    return 0;
 }
+
+/* Stage 4.1: a fragment shader that samples one slot of the bindless heap through its handle, the way the translated
+ * heap shaders do (nmxi_heap_handle), at the texture coordinate Gallium's pass-through vertex shader hands on
+ * (GENERIC 0 = VARYING_SLOT_VAR0), with sampler 0. */
+void *nmxi_heap_fs(struct pipe_context *ctx, uint32_t slot);
+void *
+nmxi_heap_fs(struct pipe_context *ctx, uint32_t slot)
+{
+   struct pipe_screen *screen = ctx->screen;
+   nir_builder b = nir_builder_init_simple_shader(MESA_SHADER_FRAGMENT, screen->nir_options[MESA_SHADER_FRAGMENT],
+                                                  "nmxi heap fs");
+   nir_variable *in = nir_variable_create(b.shader, nir_var_shader_in, glsl_vec4_type(), "texcoord");
+   in->data.location = VARYING_SLOT_VAR0;
+   in->data.interpolation = INTERP_MODE_SMOOTH;
+   nir_variable *out = nir_variable_create(b.shader, nir_var_shader_out, glsl_vec4_type(), "color");
+   out->data.location = FRAG_RESULT_DATA0;
+
+   nir_def *coord = nir_trim_vector(&b, nir_load_var(&b, in), 2);
+   nir_tex_instr *tex = nir_tex_instr_create(b.shader, 2);
+   tex->op = nir_texop_tex;
+   tex->sampler_dim = GLSL_SAMPLER_DIM_2D;
+   tex->dest_type = nir_type_float32;
+   tex->coord_components = 2;
+   tex->texture_index = 0;
+   tex->sampler_index = 0;
+   tex->src[0] = nir_tex_src_for_ssa(nir_tex_src_coord, coord);
+   tex->src[1] = nir_tex_src_for_ssa(nir_tex_src_texture_handle, nmxi_heap_handle(&b, nir_imm_int(&b, (int)slot), 0, false));
+   nir_def_init(&tex->instr, &tex->def, 4, 32);
+   nir_builder_instr_insert(&b, &tex->instr);
+   nir_store_var(&b, out, &tex->def, 0xf);
+
+   nir_assign_io_var_locations(b.shader, nir_var_shader_in);
+   nir_assign_io_var_locations(b.shader, nir_var_shader_out);
+   nir_shader_gather_info(b.shader, nir_shader_get_entrypoint(b.shader));
+   if (screen->finalize_nir)
+      screen->finalize_nir(screen, b.shader, true);
+   struct pipe_shader_state ss = { .type = PIPE_SHADER_IR_NIR };
+   ss.ir.nir = b.shader;
+   return ctx->create_fs_state(ctx, &ss);
+}

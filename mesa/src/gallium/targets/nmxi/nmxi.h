@@ -27,6 +27,12 @@ int nmxi_clear_test(struct nmxi *n, unsigned w, unsigned h, const float rgba[4],
  * whole. bad_pixels: pixels that are not red left of the middle or blue right of it (one column at the seam is not
  * checked). 0 on success, a negative step number on failure. */
 int nmxi_draw_test(struct nmxi *n, unsigned w, unsigned h, unsigned *bad_pixels, uint64_t *gpu_wait_ns);
+/* Stage 4.1: the same quad with the texture only in one slot of the plugin's bindless heap (iris patched: the heap,
+ * Bindless Surface State Base Address, residency), sampled by a fragment shader through the handle slot * 64 - the
+ * path WindowServer's heap shaders take. 0 on success, a negative step number on failure (-6 no such slot). */
+int nmxi_heap_test(struct nmxi *n, unsigned w, unsigned h, uint32_t slot, unsigned *bad_pixels, uint64_t *gpu_wait_ns);
+/* the heap's slots: 0 when this iris has none */
+uint32_t nmxi_heap_slots(struct nmxi *n);
 /* Stage 3: one SPIR-V module from the Metal plugin's translator (Vulkan binding map, set 0) through spirv_to_nir,
  * the translator's bindings turned into Gallium slots, and iris (which compiles it with brw). which: 0 vertex,
  * 1 fragment, 2 kernel. info: the entry point and what it uses. 0 on success, a negative step number on failure. */

@@ -531,6 +531,19 @@ main(int argc, char **argv)
              256u * 254u, ns / 1e6);
       bad |= rc != 0 || badpx != 0;
    }
+   /* stage 4.1: the same quad, its texture only in a slot of the plugin's bindless heap (first, middle, last) */
+   const uint32_t slots = nmxi_heap_slots(n);
+   printf("bindless heap: %u slots\n", slots);
+   bad |= slots == 0;
+   const uint32_t probe[3] = { 77777, 0, slots ? slots - 1 : 0 };
+   for (int i = 0; slots && i < 3; i++) {
+      unsigned badpx = ~0u;
+      uint64_t ns = 0;
+      int rc = nmxi_heap_test(n, 256, 256, probe[i], &badpx, &ns);
+      printf("heap slot %u (handle 0x%x), textured quad 256x256: rc %d, wrong pixels %u of %u, flush to signal %.3f ms\n",
+             probe[i], probe[i] * 64, rc, badpx, 256u * 254u, ns / 1e6);
+      bad |= rc != 0 || badpx != 0;
+   }
    nmxi_close(n);
    close(fd);
    printf("%s\n", bad ? "FAIL" : "PASS");

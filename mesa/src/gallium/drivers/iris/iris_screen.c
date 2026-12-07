@@ -542,6 +542,9 @@ iris_screen_destroy(struct iris_screen *screen)
    util_queue_destroy(&screen->shader_compiler_queue);
    glsl_type_singleton_decref();
    iris_bo_unreference(screen->workaround_bo);
+#ifdef __APPLE__
+   iris_bo_unreference(screen->nmx_heap_bo);
+#endif
    iris_bo_unreference(screen->breakpoint_bo);
    iris_scratch_buffer_reference(&screen->scratch_buffer, NULL);
    simple_mtx_destroy(&screen->scratch_buffer_mutex);
@@ -781,6 +784,31 @@ iris_screen_create(int fd, const struct pipe_screen_config *config)
       driQueryOptionb(config->options, "intel_storage_cache_policy_wt");
 
    iris_compiler_init(screen);
+
+#ifdef __APPLE__
+   /* NullMoth: the Metal plugin's bindless texture heap (Gfx12.5+, where
+    * Bindless Surface State Size is in bytes).  Failing to make it only
+    * leaves the plugin without the heap.
+    */
+   if (screen->devinfo->verx10 >= 125 && screen->isl_dev.ss.size == 64) {
+      const uint32_t slots = IRIS_NMX_HEAP_SLOTS;
+      screen->nmx_heap_bo =
+         iris_bo_alloc(screen->bufmgr, "nmx bindless heap", (uint64_t)slots * 64, 4096,
+                       IRIS_MEMZONE_OTHER, BO_ALLOC_NO_SUBALLOC | BO_ALLOC_ZEROED);
+      if (screen->nmx_heap_bo)
+         screen->nmx_heap_map = iris_bo_map(NULL, screen->nmx_heap_bo,
+                                            MAP_WRITE | MAP_PERSISTENT | MAP_COHERENT);
+      if (screen->nmx_heap_map) {
+         for (uint32_t i = 0; i < slots; i++)
+            isl_null_fill_state(&screen->isl_dev, screen->nmx_heap_map + i * 16,
+                                .size = isl_extent3d(1, 1, 1));
+         screen->nmx_heap_slots = slots;
+      } else {
+         iris_bo_unreference(screen->nmx_heap_bo);
+         screen->nmx_heap_bo = NULL;
+      }
+   }
+#endif
 
    screen->l3_config_3d = iris_get_default_l3_config(screen->devinfo, false);
    screen->l3_config_cs = iris_get_default_l3_config(screen->devinfo, true);

@@ -128,11 +128,20 @@ nmxi_clear_test(struct nmxi *n, unsigned w, unsigned h, const float rgba[4], uin
    return 0;
 }
 
-NMXI_EXPORT int
-nmxi_draw_test(struct nmxi *n, unsigned w, unsigned h, unsigned *bad_pixels, uint64_t *gpu_wait_ns)
+/* the NullMoth heap in iris (iris_context.c), and the fragment shader that samples a heap slot (nmxi_spirv.c) */
+uint32_t iris_nmx_heap_slots(struct pipe_screen *pscreen);
+bool iris_nmx_heap_set(struct pipe_context *ctx, uint32_t slot, struct pipe_sampler_view *view);
+void iris_nmx_heap_use(struct pipe_context *ctx, bool compute);
+void *nmxi_heap_fs(struct pipe_context *ctx, uint32_t slot);
+
+/* stage 2's textured quad; heap_slot >= 0: the texture only through that slot of the bindless heap (stage 4.1) */
+static int
+nmxi_quad(struct nmxi *n, unsigned w, unsigned h, int heap_slot, unsigned *bad_pixels, uint64_t *gpu_wait_ns)
 {
    if (!n || !n->ctx || w < 4 || h < 1)
       return -1;
+   if (heap_slot >= 0 && (uint32_t)heap_slot >= iris_nmx_heap_slots(n->screen))
+      return -7;
    struct pipe_context *ctx = n->ctx;
    struct pipe_screen *screen = n->screen;
    int rc = 0;
@@ -173,7 +182,8 @@ nmxi_draw_test(struct nmxi *n, unsigned w, unsigned h, unsigned *bad_pixels, uin
    const enum tgsi_semantic names[2] = { TGSI_SEMANTIC_POSITION, TGSI_SEMANTIC_GENERIC };
    const unsigned indexes[2] = { 0, 0 };
    void *vs = util_make_vertex_passthrough_shader(ctx, 2, names, indexes, false);
-   void *fs = util_make_fragment_tex_shader(ctx, TGSI_TEXTURE_2D, TGSI_RETURN_TYPE_FLOAT, TGSI_RETURN_TYPE_FLOAT,
+   void *fs = heap_slot >= 0 ? nmxi_heap_fs(ctx, (uint32_t)heap_slot) :
+              util_make_fragment_tex_shader(ctx, TGSI_TEXTURE_2D, TGSI_RETURN_TYPE_FLOAT, TGSI_RETURN_TYPE_FLOAT,
                                             false, false);
    STEP("draw: shaders vs %p fs %p\n", vs, fs);
    if (!vbuf || !vs || !fs) {
@@ -224,7 +234,14 @@ nmxi_draw_test(struct nmxi *n, unsigned w, unsigned h, unsigned *bad_pixels, uin
    ctx->bind_rasterizer_state(ctx, rast_cso);
    ctx->bind_depth_stencil_alpha_state(ctx, dsa_cso);
    ctx->bind_sampler_states(ctx, MESA_SHADER_FRAGMENT, 0, 1, &samp_cso);
-   ctx->set_sampler_views(ctx, MESA_SHADER_FRAGMENT, 0, 1, 0, &view);
+   if (heap_slot < 0) {
+      ctx->set_sampler_views(ctx, MESA_SHADER_FRAGMENT, 0, 1, 0, &view);
+   } else {
+      /* not in the binding table at all: the heap alone has to make it resident */
+      STEP("draw: heap slot %d (handle 0x%x)\n", heap_slot, (unsigned)heap_slot * 64);
+      if (!iris_nmx_heap_set(ctx, (uint32_t)heap_slot, view))
+         rc = -6;
+   }
    ctx->bind_vertex_elements_state(ctx, ve_cso);
    /* set_vertex_buffers takes over the reference it is given: hand it one of its own */
    struct pipe_vertex_buffer vb = { .is_user_buffer = false, .buffer_offset = 0 };
@@ -233,8 +250,11 @@ nmxi_draw_test(struct nmxi *n, unsigned w, unsigned h, unsigned *bad_pixels, uin
    ctx->set_framebuffer_state(ctx, &fb);
    ctx->set_viewport_states(ctx, 0, 1, &vp);
 
+   if (heap_slot >= 0)
+      iris_nmx_heap_use(ctx, false);   /* the start of the pass */
    STEP("draw: draw_vbo (triangle strip, 4 vertices)\n");
-   util_draw_arrays(ctx, MESA_PRIM_TRIANGLE_STRIP, 0, 4);
+   if (!rc)
+      util_draw_arrays(ctx, MESA_PRIM_TRIANGLE_STRIP, 0, 4);
 
    struct pipe_fence_handle *fence = NULL;
    const int64_t t0 = os_time_get_nano();
@@ -246,7 +266,9 @@ nmxi_draw_test(struct nmxi *n, unsigned w, unsigned h, unsigned *bad_pixels, uin
    screen->fence_reference(screen, &fence, NULL);
    STEP("draw: fence %s\n", done ? "signalled" : "NOT signalled");
 
-   if (!done) {
+   if (rc) {
+      /* the draw never happened */
+   } else if (!done) {
       rc = -4;
    } else {
       struct pipe_transfer *xfer = NULL;
@@ -279,6 +301,8 @@ nmxi_draw_test(struct nmxi *n, unsigned w, unsigned h, unsigned *bad_pixels, uin
    /* unbind before deleting */
    ctx->set_framebuffer_state(ctx, &(struct pipe_framebuffer_state) { 0 });
    ctx->set_sampler_views(ctx, MESA_SHADER_FRAGMENT, 0, 0, 1, NULL);
+   if (heap_slot >= 0)
+      iris_nmx_heap_set(ctx, (uint32_t)heap_slot, NULL);   /* before the view goes */
    ctx->set_vertex_buffers(ctx, 0, NULL);
    ctx->bind_vs_state(ctx, NULL);
    ctx->bind_fs_state(ctx, NULL);
@@ -298,6 +322,24 @@ out_res:
    pipe_resource_reference(&src, NULL);
    pipe_resource_reference(&rt, NULL);
    return rc;
+}
+
+NMXI_EXPORT int
+nmxi_draw_test(struct nmxi *n, unsigned w, unsigned h, unsigned *bad_pixels, uint64_t *gpu_wait_ns)
+{
+   return nmxi_quad(n, w, h, -1, bad_pixels, gpu_wait_ns);
+}
+
+NMXI_EXPORT int
+nmxi_heap_test(struct nmxi *n, unsigned w, unsigned h, uint32_t slot, unsigned *bad_pixels, uint64_t *gpu_wait_ns)
+{
+   return nmxi_quad(n, w, h, (int)slot, bad_pixels, gpu_wait_ns);
+}
+
+NMXI_EXPORT uint32_t
+nmxi_heap_slots(struct nmxi *n)
+{
+   return n && n->screen ? iris_nmx_heap_slots(n->screen) : 0;
 }
 
 /* nmxi_spirv.c's way to the context */

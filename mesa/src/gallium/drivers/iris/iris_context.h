@@ -880,6 +880,19 @@ struct iris_context {
    /** A set of dmabuf resources dirtied beyond their default aux-states. */
    struct set *dirty_dmabufs;
 
+#ifdef __APPLE__
+   /**
+    * NullMoth: the sampler views written into the screen's bindless heap
+    * (borrowed: the owner clears a slot before it releases the view), by
+    * slot and as a dense list for making them resident.
+    */
+   struct {
+      struct pipe_sampler_view **views;
+      uint32_t *dense, *pos;
+      uint32_t count;
+   } nmx_heap;
+#endif
+
    /** Slab allocator for iris_transfer_map objects. */
    struct slab_child_pool transfer_pool;
 
@@ -1265,6 +1278,18 @@ struct iris_gen_indirect_params {
 struct pipe_context *
 iris_create_context(struct pipe_screen *screen, void *priv, unsigned flags);
 void iris_destroy_context(struct pipe_context *ctx);
+
+#ifdef __APPLE__
+/* NullMoth (the Metal plugin's iris backend): the bindless texture heap.
+ * A shader reaches slot n with the bindless surface handle n * 64.
+ */
+uint32_t iris_nmx_heap_slots(struct pipe_screen *pscreen);
+/* writes view's SURFACE_STATE into the slot (NULL: a null surface); false if there is no such slot */
+bool iris_nmx_heap_set(struct pipe_context *ctx, uint32_t slot, struct pipe_sampler_view *view);
+/* at the start of a pass (or dispatch): every heap texture resolved for sampling and resident, with the cache
+ * barriers its last writes need */
+void iris_nmx_heap_use(struct pipe_context *ctx, bool compute);
+#endif
 
 void iris_lost_context_state(struct iris_batch *batch);
 
