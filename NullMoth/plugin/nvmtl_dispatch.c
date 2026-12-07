@@ -29,6 +29,7 @@ const struct nvmtl_be nvmtl_be_vulkan = {
     .vk_bind_sampler = nvmtlv_vk_bind_sampler,
     .vk_bind_storage_view = nvmtlv_vk_bind_storage_view,
     .vk_bind_texel_view = nvmtlv_vk_bind_texel_view,
+    .vk_bind_texture = nvmtlv_vk_bind_texture,
     .vk_bind_texture_view = nvmtlv_vk_bind_texture_view,
     .vk_bind_time_take = nvmtlv_vk_bind_time_take,
     .vk_bindless_drop = nvmtlv_vk_bindless_drop,
@@ -48,6 +49,7 @@ const struct nvmtl_be nvmtl_be_vulkan = {
     .vk_clock_refresh = nvmtlv_vk_clock_refresh,
     .vk_cmd_abandon = nvmtlv_vk_cmd_abandon,
     .vk_cmd_alloc_occlusion = nvmtlv_vk_cmd_alloc_occlusion,
+    .vk_cmd_attachment_view = nvmtlv_vk_cmd_attachment_view,
     .vk_cmd_attachment_view_fmt = nvmtlv_vk_cmd_attachment_view_fmt,
     .vk_cmd_attachment_view_n = nvmtlv_vk_cmd_attachment_view_n,
     .vk_cmd_barrier = nvmtlv_vk_cmd_barrier,
@@ -55,6 +57,9 @@ const struct nvmtl_be nvmtl_be_vulkan = {
     .vk_cmd_begin = nvmtlv_vk_cmd_begin,
     .vk_cmd_begin_occlusion = nvmtlv_vk_cmd_begin_occlusion,
     .vk_cmd_begin_pass = nvmtlv_vk_cmd_begin_pass,
+    .vk_cmd_begin_render = nvmtlv_vk_cmd_begin_render,
+    .vk_cmd_begin_render_ex = nvmtlv_vk_cmd_begin_render_ex,
+    .vk_cmd_begin_render_ms = nvmtlv_vk_cmd_begin_render_ms,
     .vk_cmd_bind_pipeline = nvmtlv_vk_cmd_bind_pipeline,
     .vk_cmd_bind_set = nvmtlv_vk_cmd_bind_set,
     .vk_cmd_blit_image_2d = nvmtlv_vk_cmd_blit_image_2d,
@@ -62,13 +67,17 @@ const struct nvmtl_be nvmtl_be_vulkan = {
     .vk_cmd_clear_image = nvmtlv_vk_cmd_clear_image,
     .vk_cmd_copy_accel = nvmtlv_vk_cmd_copy_accel,
     .vk_cmd_copy_buffer = nvmtlv_vk_cmd_copy_buffer,
+    .vk_cmd_copy_buffer_to_image_layer = nvmtlv_vk_cmd_copy_buffer_to_image_layer,
     .vk_cmd_copy_buffer_to_image_level_layer = nvmtlv_vk_cmd_copy_buffer_to_image_level_layer,
     .vk_cmd_copy_image = nvmtlv_vk_cmd_copy_image,
     .vk_cmd_copy_image_sub = nvmtlv_vk_cmd_copy_image_sub,
     .vk_cmd_copy_image_sub3 = nvmtlv_vk_cmd_copy_image_sub3,
+    .vk_cmd_copy_image_to_buffer_layer = nvmtlv_vk_cmd_copy_image_to_buffer_layer,
     .vk_cmd_copy_image_to_buffer_level_layer = nvmtlv_vk_cmd_copy_image_to_buffer_level_layer,
     .vk_cmd_copy_occlusion = nvmtlv_vk_cmd_copy_occlusion,
     .vk_cmd_counts = nvmtlv_vk_cmd_counts,
+    .vk_cmd_dispatch = nvmtlv_vk_cmd_dispatch,
+    .vk_cmd_dispatch_indirect = nvmtlv_vk_cmd_dispatch_indirect,
     .vk_cmd_dispatch_indirect_tg = nvmtlv_vk_cmd_dispatch_indirect_tg,
     .vk_cmd_dispatch_sass = nvmtlv_vk_cmd_dispatch_sass,
     .vk_cmd_dispatch_threads = nvmtlv_vk_cmd_dispatch_threads,
@@ -83,6 +92,8 @@ const struct nvmtl_be nvmtl_be_vulkan = {
     .vk_cmd_fill_buffer = nvmtlv_vk_cmd_fill_buffer,
     .vk_cmd_image_gen_mipmaps = nvmtlv_vk_cmd_image_gen_mipmaps,
     .vk_cmd_prepare_sampled_image = nvmtlv_vk_cmd_prepare_sampled_image,
+    .vk_cmd_retire_occlusion = nvmtlv_vk_cmd_retire_occlusion,
+    .vk_cmd_retire_view = nvmtlv_vk_cmd_retire_view,
     .vk_cmd_set_blend_color = nvmtlv_vk_cmd_set_blend_color,
     .vk_cmd_set_cull = nvmtlv_vk_cmd_set_cull,
     .vk_cmd_set_depth = nvmtlv_vk_cmd_set_depth,
@@ -94,6 +105,7 @@ const struct nvmtl_be nvmtl_be_vulkan = {
     .vk_cmd_set_scissor = nvmtlv_vk_cmd_set_scissor,
     .vk_cmd_set_stencil = nvmtlv_vk_cmd_set_stencil,
     .vk_cmd_set_stencil_ref = nvmtlv_vk_cmd_set_stencil_ref,
+    .vk_cmd_set_topology = nvmtlv_vk_cmd_set_topology,
     .vk_cmd_set_topology_restart = nvmtlv_vk_cmd_set_topology_restart,
     .vk_cmd_set_viewport = nvmtlv_vk_cmd_set_viewport,
     .vk_cmd_sum_occlusion = nvmtlv_vk_cmd_sum_occlusion,
@@ -107,10 +119,17 @@ const struct nvmtl_be nvmtl_be_vulkan = {
     .vk_convert_instances = nvmtlv_vk_convert_instances,
     .vk_copy_aspect_override = nvmtlv_vk_copy_aspect_override,
     .vk_copy_buffer = nvmtlv_vk_copy_buffer,
+    .vk_copy_buffer_to_image = nvmtlv_vk_copy_buffer_to_image,
+    .vk_copy_buffer_to_image_layer = nvmtlv_vk_copy_buffer_to_image_layer,
     .vk_copy_image = nvmtlv_vk_copy_image,
+    .vk_copy_image_to_buffer = nvmtlv_vk_copy_image_to_buffer,
+    .vk_copy_image_to_buffer_layer = nvmtlv_vk_copy_image_to_buffer_layer,
     .vk_counts = nvmtlv_vk_counts,
+    .vk_depth_create = nvmtlv_vk_depth_create,
+    .vk_depth_create_ex = nvmtlv_vk_depth_create_ex,
     .vk_depth_create_ex_placed = nvmtlv_vk_depth_create_ex_placed,
     .vk_depth_create_full = nvmtlv_vk_depth_create_full,
+    .vk_depth_create_ms = nvmtlv_vk_depth_create_ms,
     .vk_device_name = nvmtlv_vk_device_name,
     .vk_diagnostic_policy = nvmtlv_vk_diagnostic_policy,
     .vk_ds_time_take = nvmtlv_vk_ds_time_take,
@@ -118,32 +137,50 @@ const struct nvmtl_be nvmtl_be_vulkan = {
     .vk_emb_note = nvmtlv_vk_emb_note,
     .vk_emb_same = nvmtlv_vk_emb_same,
     .vk_fb_time_take = nvmtlv_vk_fb_time_take,
+    .vk_fill_buffer = nvmtlv_vk_fill_buffer,
+    .vk_format_block = nvmtlv_vk_format_block,
     .vk_format_is_storage = nvmtlv_vk_format_is_storage,
     .vk_gpu_timestamp = nvmtlv_vk_gpu_timestamp,
     .vk_gsub_nvk_stats = nvmtlv_vk_gsub_nvk_stats,
     .vk_has_unified_memory = nvmtlv_vk_has_unified_memory,
+    .vk_have_polygon_mode = nvmtlv_vk_have_polygon_mode,
     .vk_have_provoking_last = nvmtlv_vk_have_provoking_last,
     .vk_heap_create = nvmtlv_vk_heap_create,
     .vk_heap_destroy = nvmtlv_vk_heap_destroy,
     .vk_host_import_align = nvmtlv_vk_host_import_align,
+    .vk_image_create = nvmtlv_vk_image_create,
     .vk_image_create_buffer_alias = nvmtlv_vk_image_create_buffer_alias,
     .vk_image_create_buffer_alias_mod = nvmtlv_vk_image_create_buffer_alias_mod,
+    .vk_image_create_ex = nvmtlv_vk_image_create_ex,
+    .vk_image_create_ex2 = nvmtlv_vk_image_create_ex2,
+    .vk_image_create_fmt = nvmtlv_vk_image_create_fmt,
+    .vk_image_create_mips = nvmtlv_vk_image_create_mips,
+    .vk_image_create_ms = nvmtlv_vk_image_create_ms,
     .vk_image_create_ms_full = nvmtlv_vk_image_create_ms_full,
     .vk_image_create_typed = nvmtlv_vk_image_create_typed,
     .vk_image_create_typed_placed = nvmtlv_vk_image_create_typed_placed,
     .vk_image_destroy = nvmtlv_vk_image_destroy,
     .vk_image_free_backing = nvmtlv_vk_image_free_backing,
+    .vk_image_gen_mipmaps = nvmtlv_vk_image_gen_mipmaps,
     .vk_image_migrate = nvmtlv_vk_image_migrate,
     .vk_image_placed_fits = nvmtlv_vk_image_placed_fits,
     .vk_image_read = nvmtlv_vk_image_read,
+    .vk_image_read_region = nvmtlv_vk_image_read_region,
+    .vk_image_read_region_level = nvmtlv_vk_image_read_region_level,
     .vk_image_read_region_level_layer = nvmtlv_vk_image_read_region_level_layer,
     .vk_image_reback = nvmtlv_vk_image_reback,
     .vk_image_size_align = nvmtlv_vk_image_size_align,
+    .vk_image_upload_barrier = nvmtlv_vk_image_upload_barrier,
+    .vk_image_view_create = nvmtlv_vk_image_view_create,
+    .vk_image_view_create_aspect = nvmtlv_vk_image_view_create_aspect,
+    .vk_image_view_create_ex = nvmtlv_vk_image_view_create_ex,
     .vk_image_view_create_range = nvmtlv_vk_image_view_create_range,
     .vk_image_view_create_range_aspect = nvmtlv_vk_image_view_create_range_aspect,
     .vk_image_view_create_range_swz = nvmtlv_vk_image_view_create_range_swz,
     .vk_image_view_destroy = nvmtlv_vk_image_view_destroy,
     .vk_image_write = nvmtlv_vk_image_write,
+    .vk_image_write_region = nvmtlv_vk_image_write_region,
+    .vk_image_write_region_level = nvmtlv_vk_image_write_region_level,
     .vk_image_write_region_level_layer = nvmtlv_vk_image_write_region_level_layer,
     .vk_inflight_free = nvmtlv_vk_inflight_free,
     .vk_inflight_new = nvmtlv_vk_inflight_new,
@@ -151,14 +188,23 @@ const struct nvmtl_be nvmtl_be_vulkan = {
     .vk_interval_seconds = nvmtlv_vk_interval_seconds,
     .vk_ipark_trim = nvmtlv_vk_ipark_trim,
     .vk_limits = nvmtlv_vk_limits,
+    .vk_mem_split = nvmtlv_vk_mem_split,
     .vk_mesa_census = nvmtlv_vk_mesa_census,
     .vk_mig_batch_begin = nvmtlv_vk_mig_batch_begin,
     .vk_mig_batch_end = nvmtlv_vk_mig_batch_end,
     .vk_parked_samplers_keep = nvmtlv_vk_parked_samplers_keep,
     .vk_pass_kind = nvmtlv_vk_pass_kind,
     .vk_pipeline_compatible = nvmtlv_vk_pipeline_compatible,
+    .vk_pipeline_create = nvmtlv_vk_pipeline_create,
+    .vk_pipeline_create_blend = nvmtlv_vk_pipeline_create_blend,
     .vk_pipeline_create_depth = nvmtlv_vk_pipeline_create_depth,
+    .vk_pipeline_create_ex = nvmtlv_vk_pipeline_create_ex,
+    .vk_pipeline_create_ex2 = nvmtlv_vk_pipeline_create_ex2,
+    .vk_pipeline_create_fmt = nvmtlv_vk_pipeline_create_fmt,
     .vk_pipeline_create_rt = nvmtlv_vk_pipeline_create_rt,
+    .vk_pipeline_create_tess = nvmtlv_vk_pipeline_create_tess,
+    .vk_pipeline_create_vin = nvmtlv_vk_pipeline_create_vin,
+    .vk_pipeline_create_vin_ms = nvmtlv_vk_pipeline_create_vin_ms,
     .vk_pipeline_destroy = nvmtlv_vk_pipeline_destroy,
     .vk_pipeline_sig = nvmtlv_vk_pipeline_sig,
     .vk_pipeline_stats = nvmtlv_vk_pipeline_stats,
@@ -182,11 +228,14 @@ const struct nvmtl_be nvmtl_be_vulkan = {
     .vk_sampler_destroy = nvmtlv_vk_sampler_destroy,
     .vk_set_accelerator = nvmtlv_vk_set_accelerator,
     .vk_srgb_format = nvmtlv_vk_srgb_format,
+    .vk_submit_begin_at = nvmtlv_vk_submit_begin_at,
     .vk_submit_finish = nvmtlv_vk_submit_finish,
+    .vk_submit_wait_at = nvmtlv_vk_submit_wait_at,
     .vk_submit_wait_stats = nvmtlv_vk_submit_wait_stats,
     .vk_surf_done = nvmtlv_vk_surf_done,
     .vk_surf_pending = nvmtlv_vk_surf_pending,
     .vk_surf_publish = nvmtlv_vk_surf_publish,
+    .vk_surf_sync_waits = nvmtlv_vk_surf_sync_waits,
     .vk_surface_dirty = nvmtlv_vk_surface_dirty,
     .vk_surface_expect = nvmtlv_vk_surface_expect,
     .vk_surface_share_on = nvmtlv_vk_surface_share_on,
@@ -208,11 +257,233 @@ const struct nvmtl_be nvmtl_be_vulkan = {
     .vk_working_set = nvmtlv_vk_working_set,
 };
 
+/* what the iris backend does not have yet: logged once, a failure returned */
+#define NVMTL_BE_STUB(what) do { static int said; if (!said) { said = 1; \
+        syslog(LOG_ERR, "NullMoth: %s: iris backend: %s not implemented", getprogname(), what); } } while (0)
+static int nvmtl_stub_vk_accel_create(nvk_buffer *backing, size_t size, int instance, nvk_accel *out) { NVMTL_BE_STUB("vk_accel_create"); return -1; }
+static void nvmtl_stub_vk_accel_destroy(nvk_accel *a) { NVMTL_BE_STUB("vk_accel_destroy"); }
+static int nvmtl_stub_vk_accel_sizes(const nvmtl_geom *g, uint32_t n, int instance, uint32_t instance_count, size_t *as_size, size_t *scratch_size) { NVMTL_BE_STUB("vk_accel_sizes"); return -1; }
+static size_t nvmtl_stub_vk_allocated_bytes(void) { NVMTL_BE_STUB("vk_allocated_bytes"); return 0; }
+static int nvmtl_stub_vk_bind_buffer(nvk_cmdbuf *c, uint32_t set, uint32_t index, nvk_buffer *b, size_t offset) { NVMTL_BE_STUB("vk_bind_buffer"); return -1; }
+static int nvmtl_stub_vk_bind_buffer_offset(nvk_cmdbuf *c, uint32_t set, uint32_t index, size_t offset) { NVMTL_BE_STUB("vk_bind_buffer_offset"); return -1; }
+static int nvmtl_stub_vk_bind_parked_sampler(nvk_cmdbuf *c, uint32_t set, uint32_t index, nvk_sampler *s) { NVMTL_BE_STUB("vk_bind_parked_sampler"); return -1; }
+static int nvmtl_stub_vk_bind_sampler(nvk_cmdbuf *c, uint32_t set, uint32_t index, nvk_sampler *s) { NVMTL_BE_STUB("vk_bind_sampler"); return -1; }
+static int nvmtl_stub_vk_bind_storage_view(nvk_cmdbuf *c, uint32_t set, uint32_t index, void *view) { NVMTL_BE_STUB("vk_bind_storage_view"); return -1; }
+static int nvmtl_stub_vk_bind_texel_view(nvk_cmdbuf *c, uint32_t set, uint32_t index, void *view, int storage) { NVMTL_BE_STUB("vk_bind_texel_view"); return -1; }
+static int nvmtl_stub_vk_bind_texture(nvk_cmdbuf *c, uint32_t set, uint32_t index, nvk_image *img) { NVMTL_BE_STUB("vk_bind_texture"); return -1; }
+static int nvmtl_stub_vk_bind_texture_view(nvk_cmdbuf *c, uint32_t set, uint32_t index, void *view) { NVMTL_BE_STUB("vk_bind_texture_view"); return -1; }
+static void nvmtl_stub_vk_bindless_drop(uint32_t slot) { NVMTL_BE_STUB("vk_bindless_drop"); }
+static uint32_t nvmtl_stub_vk_bindless_put(void *view) { NVMTL_BE_STUB("vk_bindless_put"); return 0; }
+static void nvmtl_stub_vk_bindless_rewrite(uint32_t slot, void *view) { NVMTL_BE_STUB("vk_bindless_rewrite"); }
+static uint64_t nvmtl_stub_vk_buffer_address(nvk_buffer *b) { NVMTL_BE_STUB("vk_buffer_address"); return 0; }
+static int nvmtl_stub_vk_buffer_create(size_t size, int host_visible, nvk_buffer *out) { NVMTL_BE_STUB("vk_buffer_create"); return -1; }
+static int nvmtl_stub_vk_buffer_create_placed(size_t size, nvk_heap *heap, size_t offset, nvk_buffer *out) { NVMTL_BE_STUB("vk_buffer_create_placed"); return -1; }
+static void nvmtl_stub_vk_buffer_destroy(nvk_buffer *b) { NVMTL_BE_STUB("vk_buffer_destroy"); }
+static int nvmtl_stub_vk_buffer_import_host(void *ptr, size_t size, nvk_buffer *out) { NVMTL_BE_STUB("vk_buffer_import_host"); return -1; }
+static int nvmtl_stub_vk_buffer_migrate(nvk_buffer *b, int to_sysmem) { NVMTL_BE_STUB("vk_buffer_migrate"); return -1; }
+static void nvmtl_stub_vk_buffer_retire(nvk_buffer *b) { NVMTL_BE_STUB("vk_buffer_retire"); }
+static int nvmtl_stub_vk_buffer_size_align(size_t size, size_t *out_size, size_t *out_align) { NVMTL_BE_STUB("vk_buffer_size_align"); return -1; }
+static void nvmtl_stub_vk_clock_refresh(void) { NVMTL_BE_STUB("vk_clock_refresh"); }
+static int nvmtl_stub_vk_cmd_abandon(nvk_cmdbuf *c) { NVMTL_BE_STUB("vk_cmd_abandon"); return -1; }
+static int nvmtl_stub_vk_cmd_alloc_occlusion(nvk_cmdbuf *c, uint32_t *query) { NVMTL_BE_STUB("vk_cmd_alloc_occlusion"); return -1; }
+static int nvmtl_stub_vk_cmd_attachment_view(nvk_cmdbuf *c, nvk_image *img, int depth, uint32_t level, uint32_t slice, void **out, uint32_t *w, uint32_t *h) { NVMTL_BE_STUB("vk_cmd_attachment_view"); return -1; }
+static int nvmtl_stub_vk_cmd_attachment_view_fmt(nvk_cmdbuf *c, nvk_image *img, int depth, uint32_t level, uint32_t slice, uint32_t vkfmt, int a8, void **out, uint32_t *w, uint32_t *h) { NVMTL_BE_STUB("vk_cmd_attachment_view_fmt"); return -1; }
+static int nvmtl_stub_vk_cmd_attachment_view_n(nvk_cmdbuf *c, nvk_image *img, int depth, uint32_t level, uint32_t slice, uint32_t nlayers, uint32_t vkfmt, int a8, void **out, uint32_t *w, uint32_t *h) { NVMTL_BE_STUB("vk_cmd_attachment_view_n"); return -1; }
+static void nvmtl_stub_vk_cmd_barrier(nvk_cmdbuf *c) { NVMTL_BE_STUB("vk_cmd_barrier"); }
+static void nvmtl_stub_vk_cmd_barrier_c2c(nvk_cmdbuf *c) { NVMTL_BE_STUB("vk_cmd_barrier_c2c"); }
+static int nvmtl_stub_vk_cmd_begin(nvk_queue *q, nvk_cmdbuf *out) { NVMTL_BE_STUB("vk_cmd_begin"); return -1; }
+static int nvmtl_stub_vk_cmd_begin_occlusion(nvk_cmdbuf *c, uint32_t idx) { NVMTL_BE_STUB("vk_cmd_begin_occlusion"); return -1; }
+static int nvmtl_stub_vk_cmd_begin_pass(nvk_cmdbuf *c, const nvk_pass *ps, nvk_pipeline *p) { NVMTL_BE_STUB("vk_cmd_begin_pass"); return -1; }
+static int nvmtl_stub_vk_cmd_begin_render(nvk_cmdbuf *c, nvk_image *img, nvk_pipeline *p, const float clear[4]) { NVMTL_BE_STUB("vk_cmd_begin_render"); return -1; }
+static int nvmtl_stub_vk_cmd_begin_render_ex(nvk_cmdbuf *c, nvk_image *img, nvk_pipeline *p, const float clear[4], uint32_t load) { NVMTL_BE_STUB("vk_cmd_begin_render_ex"); return -1; }
+static int nvmtl_stub_vk_cmd_begin_render_ms(nvk_cmdbuf *c, nvk_image *img, nvk_pipeline *p, const float clear[4], uint32_t load, nvk_image *resolve) { NVMTL_BE_STUB("vk_cmd_begin_render_ms"); return -1; }
+static void nvmtl_stub_vk_cmd_bind_pipeline(nvk_cmdbuf *c, nvk_pipeline *p) { NVMTL_BE_STUB("vk_cmd_bind_pipeline"); }
+static void nvmtl_stub_vk_cmd_bind_set(nvk_cmdbuf *c, nvk_pipeline *p) { NVMTL_BE_STUB("vk_cmd_bind_set"); }
+static int nvmtl_stub_vk_cmd_blit_image_2d(nvk_cmdbuf *c, nvk_image *src, nvk_image *dst, uint32_t w, uint32_t h) { NVMTL_BE_STUB("vk_cmd_blit_image_2d"); return -1; }
+static int nvmtl_stub_vk_cmd_build_accel(nvk_cmdbuf *c, nvk_accel *dst, const nvmtl_geom *g, uint32_t n, uint64_t instances_addr, uint32_t instance_count, uint64_t scratch_addr) { NVMTL_BE_STUB("vk_cmd_build_accel"); return -1; }
+static int nvmtl_stub_vk_cmd_clear_image(nvk_cmdbuf *c, nvk_image *img, const float clear[4]) { NVMTL_BE_STUB("vk_cmd_clear_image"); return -1; }
+static int nvmtl_stub_vk_cmd_copy_accel(nvk_cmdbuf *c, nvk_accel *src, nvk_accel *dst) { NVMTL_BE_STUB("vk_cmd_copy_accel"); return -1; }
+static int nvmtl_stub_vk_cmd_copy_buffer(nvk_cmdbuf *c, nvk_buffer *src, size_t srcOff, nvk_buffer *dst, size_t dstOff, size_t size) { NVMTL_BE_STUB("vk_cmd_copy_buffer"); return -1; }
+static int nvmtl_stub_vk_cmd_copy_buffer_to_image_layer(nvk_cmdbuf *c, nvk_buffer *b, size_t off, uint32_t row_bytes, nvk_image *img, uint32_t x, uint32_t y, uint32_t w, uint32_t h, uint32_t layer) { NVMTL_BE_STUB("vk_cmd_copy_buffer_to_image_layer"); return -1; }
+static int nvmtl_stub_vk_cmd_copy_buffer_to_image_level_layer(nvk_cmdbuf *c, nvk_buffer *b, size_t off, uint32_t row_bytes, nvk_image *img, uint32_t x, uint32_t y, uint32_t w, uint32_t h, uint32_t level, uint32_t layer) { NVMTL_BE_STUB("vk_cmd_copy_buffer_to_image_level_layer"); return -1; }
+static int nvmtl_stub_vk_cmd_copy_image(nvk_cmdbuf *c, nvk_image *src, uint32_t sx, uint32_t sy, nvk_image *dst, uint32_t dx, uint32_t dy, uint32_t w, uint32_t h) { NVMTL_BE_STUB("vk_cmd_copy_image"); return -1; }
+static int nvmtl_stub_vk_cmd_copy_image_sub(nvk_cmdbuf *c, nvk_image *src, uint32_t sl, uint32_t ss, uint32_t sx, uint32_t sy, nvk_image *dst, uint32_t dl, uint32_t ds, uint32_t dx, uint32_t dy, uint32_t w, uint32_t h) { NVMTL_BE_STUB("vk_cmd_copy_image_sub"); return -1; }
+static int nvmtl_stub_vk_cmd_copy_image_sub3(nvk_cmdbuf *c, nvk_image *src, uint32_t sl, uint32_t ss, uint32_t sx, uint32_t sy, uint32_t sz, nvk_image *dst, uint32_t dl, uint32_t ds, uint32_t dx, uint32_t dy, uint32_t dz, uint32_t w, uint32_t h, uint32_t depth) { NVMTL_BE_STUB("vk_cmd_copy_image_sub3"); return -1; }
+static int nvmtl_stub_vk_cmd_copy_image_to_buffer_layer(nvk_cmdbuf *c, nvk_image *img, uint32_t x, uint32_t y, uint32_t w, uint32_t h, nvk_buffer *b, size_t off, uint32_t row_bytes, uint32_t layer) { NVMTL_BE_STUB("vk_cmd_copy_image_to_buffer_layer"); return -1; }
+static int nvmtl_stub_vk_cmd_copy_image_to_buffer_level_layer(nvk_cmdbuf *c, nvk_image *img, uint32_t x, uint32_t y, uint32_t w, uint32_t h, nvk_buffer *b, size_t off, uint32_t row_bytes, uint32_t level, uint32_t layer) { NVMTL_BE_STUB("vk_cmd_copy_image_to_buffer_level_layer"); return -1; }
+static int nvmtl_stub_vk_cmd_copy_occlusion(nvk_cmdbuf *c, uint32_t first, uint32_t count, nvk_buffer *dst, size_t off) { NVMTL_BE_STUB("vk_cmd_copy_occlusion"); return -1; }
+static void nvmtl_stub_vk_cmd_dispatch(nvk_cmdbuf *c, nvk_pipeline *p, uint32_t gx, uint32_t gy, uint32_t gz) { NVMTL_BE_STUB("vk_cmd_dispatch"); }
+static void nvmtl_stub_vk_cmd_dispatch_indirect(nvk_cmdbuf *c, nvk_pipeline *p, nvk_buffer *b, size_t off) { NVMTL_BE_STUB("vk_cmd_dispatch_indirect"); }
+static void nvmtl_stub_vk_cmd_dispatch_indirect_tg(nvk_cmdbuf *c, nvk_pipeline *p, nvk_buffer *b, size_t off, const uint32_t tgIn[3]) { NVMTL_BE_STUB("vk_cmd_dispatch_indirect_tg"); }
+static int nvmtl_stub_vk_cmd_dispatch_sass(nvk_cmdbuf *c, const void *sass, uint32_t sass_len, uint32_t regs, uint32_t smem, uint32_t barriers, uint32_t nparams, const uint32_t threads[3], const uint32_t tg[3]) { NVMTL_BE_STUB("vk_cmd_dispatch_sass"); return -1; }
+static void nvmtl_stub_vk_cmd_dispatch_threads(nvk_cmdbuf *c, nvk_pipeline *p, const uint32_t threads[3], const uint32_t tgIn[3]) { NVMTL_BE_STUB("vk_cmd_dispatch_threads"); }
+static void nvmtl_stub_vk_cmd_draw(nvk_cmdbuf *c, uint32_t first, uint32_t count, uint32_t instances, uint32_t baseInstance) { NVMTL_BE_STUB("vk_cmd_draw"); }
+static void nvmtl_stub_vk_cmd_draw_indexed(nvk_cmdbuf *c, nvk_buffer *idx, size_t offset, uint32_t count, int is32, uint32_t instances, int32_t baseVertex, uint32_t baseInstance) { NVMTL_BE_STUB("vk_cmd_draw_indexed"); }
+static void nvmtl_stub_vk_cmd_draw_indexed_indirect(nvk_cmdbuf *c, nvk_buffer *idx, size_t idxOff, int is32, nvk_buffer *b, size_t off) { NVMTL_BE_STUB("vk_cmd_draw_indexed_indirect"); }
+static void nvmtl_stub_vk_cmd_draw_indirect(nvk_cmdbuf *c, nvk_buffer *b, size_t off) { NVMTL_BE_STUB("vk_cmd_draw_indirect"); }
+static int nvmtl_stub_vk_cmd_draw_patches(nvk_cmdbuf *c, const nvk_pipeline *p, uint64_t fac, uint32_t istride, float scale, uint64_t cpx, uint64_t pix, uint32_t start, uint32_t count, uint32_t instances, uint32_t baseInstance, nvk_buffer *ind, size_t indoff) { NVMTL_BE_STUB("vk_cmd_draw_patches"); return -1; }
+static int nvmtl_stub_vk_cmd_empty_pass(nvk_cmdbuf *c, const nvk_pass *ps) { NVMTL_BE_STUB("vk_cmd_empty_pass"); return -1; }
+static void nvmtl_stub_vk_cmd_end_occlusion(nvk_cmdbuf *c, uint32_t idx) { NVMTL_BE_STUB("vk_cmd_end_occlusion"); }
+static void nvmtl_stub_vk_cmd_end_render(nvk_cmdbuf *c) { NVMTL_BE_STUB("vk_cmd_end_render"); }
+static int nvmtl_stub_vk_cmd_fill_buffer(nvk_cmdbuf *c, nvk_buffer *b, size_t offset, size_t size, uint8_t value) { NVMTL_BE_STUB("vk_cmd_fill_buffer"); return -1; }
+static int nvmtl_stub_vk_cmd_image_gen_mipmaps(nvk_cmdbuf *c, nvk_image *img) { NVMTL_BE_STUB("vk_cmd_image_gen_mipmaps"); return -1; }
+static int nvmtl_stub_vk_cmd_prepare_sampled_image(nvk_cmdbuf *c, nvk_image *img, int storage) { NVMTL_BE_STUB("vk_cmd_prepare_sampled_image"); return -1; }
+static void nvmtl_stub_vk_cmd_retire_occlusion(nvk_cmdbuf *c) { NVMTL_BE_STUB("vk_cmd_retire_occlusion"); }
+static int nvmtl_stub_vk_cmd_retire_view(nvk_cmdbuf *c, void *view) { NVMTL_BE_STUB("vk_cmd_retire_view"); return -1; }
+static void nvmtl_stub_vk_cmd_set_blend_color(nvk_cmdbuf *c, const float rgba[4]) { NVMTL_BE_STUB("vk_cmd_set_blend_color"); }
+static void nvmtl_stub_vk_cmd_set_cull(nvk_cmdbuf *c, int mode) { NVMTL_BE_STUB("vk_cmd_set_cull"); }
+static void nvmtl_stub_vk_cmd_set_depth(nvk_cmdbuf *c, int test, int write, int compare) { NVMTL_BE_STUB("vk_cmd_set_depth"); }
+static void nvmtl_stub_vk_cmd_set_depth_bias(nvk_cmdbuf *c, float constant, float slope, float clamp) { NVMTL_BE_STUB("vk_cmd_set_depth_bias"); }
+static int nvmtl_stub_vk_cmd_set_depth_clip(nvk_cmdbuf *c, int clip) { NVMTL_BE_STUB("vk_cmd_set_depth_clip"); return -1; }
+static void nvmtl_stub_vk_cmd_set_line_width(nvk_cmdbuf *c, float w) { NVMTL_BE_STUB("vk_cmd_set_line_width"); }
+static int nvmtl_stub_vk_cmd_set_polygon_mode(nvk_cmdbuf *c, int line) { NVMTL_BE_STUB("vk_cmd_set_polygon_mode"); return -1; }
+static int nvmtl_stub_vk_cmd_set_provoking(nvk_cmdbuf *c, int last) { NVMTL_BE_STUB("vk_cmd_set_provoking"); return -1; }
+static void nvmtl_stub_vk_cmd_set_scissor(nvk_cmdbuf *c, int32_t x, int32_t y, uint32_t w, uint32_t h) { NVMTL_BE_STUB("vk_cmd_set_scissor"); }
+static void nvmtl_stub_vk_cmd_set_stencil(nvk_cmdbuf *c, int enable, const uint32_t *f, const uint32_t *b) { NVMTL_BE_STUB("vk_cmd_set_stencil"); }
+static void nvmtl_stub_vk_cmd_set_stencil_ref(nvk_cmdbuf *c, uint32_t front, uint32_t back) { NVMTL_BE_STUB("vk_cmd_set_stencil_ref"); }
+static int nvmtl_stub_vk_cmd_set_topology(nvk_cmdbuf *c, unsigned mtlType) { NVMTL_BE_STUB("vk_cmd_set_topology"); return -1; }
+static int nvmtl_stub_vk_cmd_set_topology_restart(nvk_cmdbuf *c, unsigned mtlType, int restart) { NVMTL_BE_STUB("vk_cmd_set_topology_restart"); return -1; }
+static void nvmtl_stub_vk_cmd_set_viewport(nvk_cmdbuf *c, float x, float y, float w, float h, float zn, float zf) { NVMTL_BE_STUB("vk_cmd_set_viewport"); }
+static int nvmtl_stub_vk_cmd_sum_occlusion(nvk_cmdbuf *c, nvk_buffer *src, size_t first, uint32_t count, nvk_buffer *dst, size_t offset) { NVMTL_BE_STUB("vk_cmd_sum_occlusion"); return -1; }
+static int nvmtl_stub_vk_cmd_ts_resolve(nvk_cmdbuf *c, void *pool, uint32_t first, uint32_t count, nvk_buffer *dst, size_t off) { NVMTL_BE_STUB("vk_cmd_ts_resolve"); return -1; }
+static int nvmtl_stub_vk_cmd_ts_write(nvk_cmdbuf *c, void *pool, uint32_t idx, int barrier) { NVMTL_BE_STUB("vk_cmd_ts_write"); return -1; }
+static int nvmtl_stub_vk_cmd_vertex_inputs(nvk_cmdbuf *c, const nvk_pipeline *p, const uint32_t *vstride, uint32_t vset) { NVMTL_BE_STUB("vk_cmd_vertex_inputs"); return -1; }
+static int nvmtl_stub_vk_cmd_write_word(nvk_cmdbuf *c, nvk_buffer *b, size_t offset, uint32_t word) { NVMTL_BE_STUB("vk_cmd_write_word"); return -1; }
+static int nvmtl_stub_vk_compute_pipeline_create(const void *cs, size_t n, nvk_pipeline *out) { NVMTL_BE_STUB("vk_compute_pipeline_create"); return -1; }
+static int nvmtl_stub_vk_convert_instances(const void *mtl, uint32_t stride, uint32_t count, const uint64_t *as_addrs, uint32_t n_as, void *out, uint32_t mtl_type, uint32_t *uid_out, const uint32_t *as_ift) { NVMTL_BE_STUB("vk_convert_instances"); return -1; }
+static void nvmtl_stub_vk_copy_aspect_override(uint32_t aspect, uint32_t bpp) { NVMTL_BE_STUB("vk_copy_aspect_override"); }
+static int nvmtl_stub_vk_copy_buffer(nvk_queue *q, nvk_buffer *src, size_t srcOff, nvk_buffer *dst, size_t dstOff, size_t size) { NVMTL_BE_STUB("vk_copy_buffer"); return -1; }
+static int nvmtl_stub_vk_copy_buffer_to_image(nvk_queue *q, nvk_buffer *b, size_t off, uint32_t row_bytes, nvk_image *img, uint32_t x, uint32_t y, uint32_t w, uint32_t h) { NVMTL_BE_STUB("vk_copy_buffer_to_image"); return -1; }
+static int nvmtl_stub_vk_copy_buffer_to_image_layer(nvk_queue *q, nvk_buffer *b, size_t off, uint32_t row_bytes, nvk_image *img, uint32_t x, uint32_t y, uint32_t w, uint32_t h, uint32_t layer) { NVMTL_BE_STUB("vk_copy_buffer_to_image_layer"); return -1; }
+static int nvmtl_stub_vk_copy_image(nvk_queue *q, nvk_image *src, uint32_t sx, uint32_t sy, nvk_image *dst, uint32_t dx, uint32_t dy, uint32_t w, uint32_t h) { NVMTL_BE_STUB("vk_copy_image"); return -1; }
+static int nvmtl_stub_vk_copy_image_to_buffer(nvk_queue *q, nvk_image *img, uint32_t x, uint32_t y, uint32_t w, uint32_t h, nvk_buffer *b, size_t off, uint32_t row_bytes) { NVMTL_BE_STUB("vk_copy_image_to_buffer"); return -1; }
+static int nvmtl_stub_vk_copy_image_to_buffer_layer(nvk_queue *q, nvk_image *img, uint32_t x, uint32_t y, uint32_t w, uint32_t h, nvk_buffer *b, size_t off, uint32_t row_bytes, uint32_t layer) { NVMTL_BE_STUB("vk_copy_image_to_buffer_layer"); return -1; }
+static int nvmtl_stub_vk_depth_create(uint32_t w, uint32_t h, nvk_image *out) { NVMTL_BE_STUB("vk_depth_create"); return -1; }
+static int nvmtl_stub_vk_depth_create_ex(uint32_t w, uint32_t h, uint32_t vkfmt, uint32_t aspect, nvk_image *out) { NVMTL_BE_STUB("vk_depth_create_ex"); return -1; }
+static int nvmtl_stub_vk_depth_create_ex_placed(uint32_t w, uint32_t h, uint32_t vkfmt, uint32_t aspect, nvk_heap *heap, size_t offset, nvk_image *out) { NVMTL_BE_STUB("vk_depth_create_ex_placed"); return -1; }
+static int nvmtl_stub_vk_depth_create_full(uint32_t w, uint32_t h, uint32_t vkfmt, uint32_t aspect, uint32_t samples, uint32_t mtl_type, uint32_t layers, uint32_t mips, nvk_image *out) { NVMTL_BE_STUB("vk_depth_create_full"); return -1; }
+static int nvmtl_stub_vk_depth_create_ms(uint32_t w, uint32_t h, uint32_t vkfmt, uint32_t aspect, uint32_t samples, nvk_image *out) { NVMTL_BE_STUB("vk_depth_create_ms"); return -1; }
+static const char * nvmtl_stub_vk_device_name(void) { NVMTL_BE_STUB("vk_device_name"); return ""; }
+static int nvmtl_stub_vk_dual_src(void) { NVMTL_BE_STUB("vk_dual_src"); return 0; }
+static void nvmtl_stub_vk_emb_note(nvk_cmdbuf *c, uint32_t set, const void *fn, const uint64_t *key, uint32_t n) { NVMTL_BE_STUB("vk_emb_note"); }
+static int nvmtl_stub_vk_emb_same(nvk_cmdbuf *c, uint32_t set, const void *fn, const uint64_t *key, uint32_t n) { NVMTL_BE_STUB("vk_emb_same"); return 0; }
+static int nvmtl_stub_vk_fill_buffer(nvk_queue *q, nvk_buffer *b, size_t offset, size_t size, uint8_t value) { NVMTL_BE_STUB("vk_fill_buffer"); return -1; }
+static int nvmtl_stub_vk_format_block(uint32_t f, uint32_t *bw, uint32_t *bh, uint32_t *block_bytes) { NVMTL_BE_STUB("vk_format_block"); return -1; }
+static int nvmtl_stub_vk_format_is_storage(uint32_t vkfmt) { NVMTL_BE_STUB("vk_format_is_storage"); return 0; }
+static int nvmtl_stub_vk_gpu_timestamp(uint64_t *cpu_ns, uint64_t *gpu) { NVMTL_BE_STUB("vk_gpu_timestamp"); return -1; }
+static int nvmtl_stub_vk_has_unified_memory(void) { NVMTL_BE_STUB("vk_has_unified_memory"); return 0; }
+static int nvmtl_stub_vk_have_polygon_mode(void) { NVMTL_BE_STUB("vk_have_polygon_mode"); return 0; }
+static int nvmtl_stub_vk_have_provoking_last(void) { NVMTL_BE_STUB("vk_have_provoking_last"); return 0; }
+static int nvmtl_stub_vk_heap_create(size_t size, int host_visible, nvk_heap *out) { NVMTL_BE_STUB("vk_heap_create"); return -1; }
+static void nvmtl_stub_vk_heap_destroy(nvk_heap *h) { NVMTL_BE_STUB("vk_heap_destroy"); }
+static size_t nvmtl_stub_vk_host_import_align(void) { NVMTL_BE_STUB("vk_host_import_align"); return 0; }
+static int nvmtl_stub_vk_image_create(uint32_t w, uint32_t h, nvk_image *out) { NVMTL_BE_STUB("vk_image_create"); return -1; }
+static int nvmtl_stub_vk_image_create_buffer_alias(uint32_t w, uint32_t h, uint32_t vkfmt, uint32_t bpp, int a8, int storage, int render, const nvk_buffer *b, size_t offset, size_t row_pitch, nvk_image *out) { NVMTL_BE_STUB("vk_image_create_buffer_alias"); return -1; }
+static int nvmtl_stub_vk_image_create_buffer_alias_mod(uint32_t w, uint32_t h, uint32_t vkfmt, uint32_t bpp, int a8, int storage, int render, const nvk_buffer *b, size_t offset, size_t row_pitch, uint64_t modifier, nvk_image *out) { NVMTL_BE_STUB("vk_image_create_buffer_alias_mod"); return -1; }
+static int nvmtl_stub_vk_image_create_ex(uint32_t w, uint32_t h, uint32_t vkfmt, uint32_t bpp, int a8, uint32_t mips, nvk_image *out) { NVMTL_BE_STUB("vk_image_create_ex"); return -1; }
+static int nvmtl_stub_vk_image_create_ex2(uint32_t w, uint32_t h, uint32_t vkfmt, uint32_t bpp, int a8, uint32_t mips, int storage, nvk_image *out) { NVMTL_BE_STUB("vk_image_create_ex2"); return -1; }
+static int nvmtl_stub_vk_image_create_fmt(uint32_t w, uint32_t h, int bgra, nvk_image *out) { NVMTL_BE_STUB("vk_image_create_fmt"); return -1; }
+static int nvmtl_stub_vk_image_create_mips(uint32_t w, uint32_t h, int bgra, uint32_t mips, nvk_image *out) { NVMTL_BE_STUB("vk_image_create_mips"); return -1; }
+static int nvmtl_stub_vk_image_create_ms(uint32_t w, uint32_t h, uint32_t vkfmt, uint32_t bpp, uint32_t samples, nvk_image *out) { NVMTL_BE_STUB("vk_image_create_ms"); return -1; }
+static int nvmtl_stub_vk_image_create_ms_full(uint32_t w, uint32_t h, uint32_t vkfmt, uint32_t bpp, uint32_t samples, uint32_t mtl_type, uint32_t layers, nvk_image *out) { NVMTL_BE_STUB("vk_image_create_ms_full"); return -1; }
+static int nvmtl_stub_vk_image_create_typed(uint32_t w, uint32_t h, uint32_t vkfmt, uint32_t bpp, int a8, uint32_t mips, int storage, uint32_t mtl_type, uint32_t layers, nvk_image *out) { NVMTL_BE_STUB("vk_image_create_typed"); return -1; }
+static int nvmtl_stub_vk_image_create_typed_placed(uint32_t w, uint32_t h, uint32_t vkfmt, uint32_t bpp, int a8, uint32_t mips, int storage, uint32_t mtl_type, uint32_t layers, nvk_heap *heap, size_t offset, nvk_image *out) { NVMTL_BE_STUB("vk_image_create_typed_placed"); return -1; }
+static void nvmtl_stub_vk_image_destroy(nvk_image *i) { NVMTL_BE_STUB("vk_image_destroy"); }
+static void nvmtl_stub_vk_image_free_backing(nvk_image *o) { NVMTL_BE_STUB("vk_image_free_backing"); }
+static int nvmtl_stub_vk_image_gen_mipmaps(nvk_queue *q, nvk_image *img) { NVMTL_BE_STUB("vk_image_gen_mipmaps"); return -1; }
+static int nvmtl_stub_vk_image_migrate(nvk_image *i, int to_sysmem, int a8, nvk_image *old_out) { NVMTL_BE_STUB("vk_image_migrate"); return -1; }
+static int nvmtl_stub_vk_image_placed_fits(const nvk_image *img, size_t len) { NVMTL_BE_STUB("vk_image_placed_fits"); return 0; }
+static int nvmtl_stub_vk_image_read(nvk_queue *q, nvk_image *img, void *dst, size_t row_bytes) { NVMTL_BE_STUB("vk_image_read"); return -1; }
+static int nvmtl_stub_vk_image_read_region(nvk_queue *q, nvk_image *img, void *dst, size_t row_bytes, uint32_t x, uint32_t y, uint32_t w, uint32_t h) { NVMTL_BE_STUB("vk_image_read_region"); return -1; }
+static int nvmtl_stub_vk_image_read_region_level(nvk_queue *q, nvk_image *img, void *dst, size_t row_bytes, uint32_t x, uint32_t y, uint32_t w, uint32_t h, uint32_t level) { NVMTL_BE_STUB("vk_image_read_region_level"); return -1; }
+static int nvmtl_stub_vk_image_read_region_level_layer(nvk_queue *q, nvk_image *img, void *dst, size_t row_bytes, uint32_t x, uint32_t y, uint32_t w, uint32_t h, uint32_t level, uint32_t layer) { NVMTL_BE_STUB("vk_image_read_region_level_layer"); return -1; }
+static int nvmtl_stub_vk_image_reback(nvk_image *i, int to_sysmem, int a8) { NVMTL_BE_STUB("vk_image_reback"); return -1; }
+static int nvmtl_stub_vk_image_size_align(uint32_t w, uint32_t h, uint32_t vkfmt, uint32_t mips, uint32_t mtl_type, uint32_t layers, int depth_attachment, int storage, size_t *out_size, size_t *out_align) { NVMTL_BE_STUB("vk_image_size_align"); return -1; }
+static void nvmtl_stub_vk_image_upload_barrier(nvk_image *img) { NVMTL_BE_STUB("vk_image_upload_barrier"); }
+static int nvmtl_stub_vk_image_view_create(nvk_image *img, int bgra, uint32_t baseLevel, uint32_t levelCount, void **out_view) { NVMTL_BE_STUB("vk_image_view_create"); return -1; }
+static int nvmtl_stub_vk_image_view_create_aspect(nvk_image *img, uint32_t vkfmt, uint32_t aspect, uint32_t baseLevel, uint32_t levelCount, void **out_view) { NVMTL_BE_STUB("vk_image_view_create_aspect"); return -1; }
+static int nvmtl_stub_vk_image_view_create_ex(nvk_image *img, uint32_t vkfmt, int a8, uint32_t baseLevel, uint32_t levelCount, void **out_view) { NVMTL_BE_STUB("vk_image_view_create_ex"); return -1; }
+static int nvmtl_stub_vk_image_view_create_range(nvk_image *img, uint32_t vkfmt, int a8, uint32_t baseLevel, uint32_t levelCount, uint32_t baseLayer, uint32_t layerCount, uint32_t mtl_view_type, void **out_view) { NVMTL_BE_STUB("vk_image_view_create_range"); return -1; }
+static int nvmtl_stub_vk_image_view_create_range_aspect(nvk_image *img, uint32_t vkfmt, int a8, uint32_t aspect, uint32_t baseLevel, uint32_t levelCount, uint32_t baseLayer, uint32_t layerCount, uint32_t mtl_view_type, void **out_view) { NVMTL_BE_STUB("vk_image_view_create_range_aspect"); return -1; }
+static int nvmtl_stub_vk_image_view_create_range_swz(nvk_image *img, uint32_t vkfmt, int a8, uint32_t baseLevel, uint32_t levelCount, uint32_t baseLayer, uint32_t layerCount, uint32_t mtl_view_type, const uint8_t mtl_swz[4], void **out_view) { NVMTL_BE_STUB("vk_image_view_create_range_swz"); return -1; }
+static void nvmtl_stub_vk_image_view_destroy(void *view) { NVMTL_BE_STUB("vk_image_view_destroy"); }
+static int nvmtl_stub_vk_image_write(nvk_queue *q, nvk_image *img, const void *src, size_t row_bytes) { NVMTL_BE_STUB("vk_image_write"); return -1; }
+static int nvmtl_stub_vk_image_write_region(nvk_queue *q, nvk_image *img, const void *src, size_t row_bytes, uint32_t x, uint32_t y, uint32_t w, uint32_t h) { NVMTL_BE_STUB("vk_image_write_region"); return -1; }
+static int nvmtl_stub_vk_image_write_region_level(nvk_queue *q, nvk_image *img, const void *src, size_t row_bytes, uint32_t x, uint32_t y, uint32_t w, uint32_t h, uint32_t level) { NVMTL_BE_STUB("vk_image_write_region_level"); return -1; }
+static int nvmtl_stub_vk_image_write_region_level_layer(nvk_queue *q, nvk_image *img, const void *src, size_t row_bytes, uint32_t x, uint32_t y, uint32_t w, uint32_t h, uint32_t level, uint32_t layer) { NVMTL_BE_STUB("vk_image_write_region_level_layer"); return -1; }
+static void nvmtl_stub_vk_inflight_free(nvmtl_inflight *f) { NVMTL_BE_STUB("vk_inflight_free"); }
+static nvmtl_inflight * nvmtl_stub_vk_inflight_new(void) { NVMTL_BE_STUB("vk_inflight_new"); return NULL; }
+static int nvmtl_stub_vk_init(void) { NVMTL_BE_STUB("vk_init"); return -1; }
+static int nvmtl_stub_vk_interval_seconds(const nvmtl_gpu_interval *t, double *start, double *end) { NVMTL_BE_STUB("vk_interval_seconds"); return -1; }
+static void nvmtl_stub_vk_ipark_trim(void) { NVMTL_BE_STUB("vk_ipark_trim"); }
+static void nvmtl_stub_vk_limits(uint32_t *layers, uint32_t *shared_bytes, uint32_t wg[3], uint32_t *wg_inv, uint32_t *sm) { NVMTL_BE_STUB("vk_limits"); }
+static void nvmtl_stub_vk_mem_split(uint64_t *vram, uint64_t *sys) { NVMTL_BE_STUB("vk_mem_split"); }
+static int nvmtl_stub_vk_mig_batch_begin(void) { NVMTL_BE_STUB("vk_mig_batch_begin"); return -1; }
+static int nvmtl_stub_vk_mig_batch_end(void) { NVMTL_BE_STUB("vk_mig_batch_end"); return -1; }
+static void nvmtl_stub_vk_parked_samplers_keep(nvk_cmdbuf *c, uint32_t set, uint32_t keep) { NVMTL_BE_STUB("vk_parked_samplers_keep"); }
+static int nvmtl_stub_vk_pass_kind(const nvk_pass *ps) { NVMTL_BE_STUB("vk_pass_kind"); return 0; }
+static int nvmtl_stub_vk_pipeline_compatible(const nvk_rtsig *sig, const nvk_pipeline *p) { NVMTL_BE_STUB("vk_pipeline_compatible"); return -1; }
+static int nvmtl_stub_vk_pipeline_create(const void *vs, size_t vn, const void *fs, size_t fn, nvk_pipeline *out) { NVMTL_BE_STUB("vk_pipeline_create"); return -1; }
+static int nvmtl_stub_vk_pipeline_create_blend(const void *vs, size_t vn, const void *fs, size_t fn, uint32_t vkfmt, uint32_t depthfmt, const nvk_blend_state *blend, nvk_pipeline *out) { NVMTL_BE_STUB("vk_pipeline_create_blend"); return -1; }
+static int nvmtl_stub_vk_pipeline_create_depth(const void *vs, size_t vn, const void *fs, size_t fn, int bgra, int hasDepth, nvk_pipeline *out) { NVMTL_BE_STUB("vk_pipeline_create_depth"); return -1; }
+static int nvmtl_stub_vk_pipeline_create_ex(const void *vs, size_t vn, const void *fs, size_t fn, uint32_t vkfmt, int hasDepth, nvk_pipeline *out) { NVMTL_BE_STUB("vk_pipeline_create_ex"); return -1; }
+static int nvmtl_stub_vk_pipeline_create_ex2(const void *vs, size_t vn, const void *fs, size_t fn, uint32_t vkfmt, uint32_t depthfmt, nvk_pipeline *out) { NVMTL_BE_STUB("vk_pipeline_create_ex2"); return -1; }
+static int nvmtl_stub_vk_pipeline_create_fmt(const void *vs, size_t vn, const void *fs, size_t fn, int bgra, nvk_pipeline *out) { NVMTL_BE_STUB("vk_pipeline_create_fmt"); return -1; }
+static int nvmtl_stub_vk_pipeline_create_rt(const void *vs, size_t vn, const void *fs, size_t fn, const nvk_rt *rt, const void *vin, uint32_t samples, const nvk_tess_desc *td, void *out) { NVMTL_BE_STUB("vk_pipeline_create_rt"); return -1; }
+static int nvmtl_stub_vk_pipeline_create_tess(const void *vs, size_t vn, const void *fs, size_t fn, uint32_t vkfmt, uint32_t depthfmt, const void *blend, const void *vin, uint32_t samples, const nvk_tess_desc *td, void *out) { NVMTL_BE_STUB("vk_pipeline_create_tess"); return -1; }
+static int nvmtl_stub_vk_pipeline_create_vin(const void *vs, size_t vn, const void *fs, size_t fn, uint32_t vkfmt, uint32_t depthfmt, const nvk_blend_state *blend, const nvk_vertex_input *vin, nvk_pipeline *out) { NVMTL_BE_STUB("vk_pipeline_create_vin"); return -1; }
+static int nvmtl_stub_vk_pipeline_create_vin_ms(const void *vs, size_t vn, const void *fs, size_t fn, uint32_t vkfmt, uint32_t depthfmt, const void *blend_, const void *vin_, uint32_t samples, void *out_) { NVMTL_BE_STUB("vk_pipeline_create_vin_ms"); return -1; }
+static void nvmtl_stub_vk_pipeline_destroy(nvk_pipeline *p) { NVMTL_BE_STUB("vk_pipeline_destroy"); }
+static void nvmtl_stub_vk_pipeline_sig(const nvk_pipeline *p, nvk_rtsig *out) { NVMTL_BE_STUB("vk_pipeline_sig"); }
+static int nvmtl_stub_vk_pipeline_stats(void *pipe, char *out, size_t n) { NVMTL_BE_STUB("vk_pipeline_stats"); return -1; }
+static int nvmtl_stub_vk_pre_copy(nvk_buffer *src, size_t srcOff, nvk_buffer *dst, size_t dstOff, size_t size) { NVMTL_BE_STUB("vk_pre_copy"); return -1; }
+static int nvmtl_stub_vk_pre_fill(nvk_buffer *b, size_t offset, size_t size, uint32_t word) { NVMTL_BE_STUB("vk_pre_fill"); return -1; }
+static void nvmtl_stub_vk_pre_hold(void *retained) { NVMTL_BE_STUB("vk_pre_hold"); }
+static int nvmtl_stub_vk_pre_open(void) { NVMTL_BE_STUB("vk_pre_open"); return -1; }
+static void nvmtl_stub_vk_pt_note(nvk_cmdbuf *c, uint32_t fs) { NVMTL_BE_STUB("vk_pt_note"); }
+static void nvmtl_stub_vk_pubcaps(uint32_t *color_samples, uint32_t *depth_samples, uint64_t *max_storage_range, uint64_t *linear_align) { NVMTL_BE_STUB("vk_pubcaps"); }
+static int nvmtl_stub_vk_queue_create(nvk_queue *out) { NVMTL_BE_STUB("vk_queue_create"); return -1; }
+static void nvmtl_stub_vk_queue_destroy(nvk_queue *q) { NVMTL_BE_STUB("vk_queue_destroy"); }
+static int nvmtl_stub_vk_rt_available(void) { NVMTL_BE_STUB("vk_rt_available"); return 0; }
+static int nvmtl_stub_vk_sample_positions_backend(void) { NVMTL_BE_STUB("vk_sample_positions_backend"); return 0; }
+static int nvmtl_stub_vk_sample_positions_default(uint32_t count, nvmtl_sample_pattern *out) { NVMTL_BE_STUB("vk_sample_positions_default"); return -1; }
+static int nvmtl_stub_vk_sampler_create(int linear, int repeat, nvk_sampler *out) { NVMTL_BE_STUB("vk_sampler_create"); return -1; }
+static int nvmtl_stub_vk_sampler_create_desc(const nvmtl_sampler_desc *desc, nvk_sampler *out) { NVMTL_BE_STUB("vk_sampler_create_desc"); return -1; }
+static void nvmtl_stub_vk_sampler_destroy(nvk_sampler *s) { NVMTL_BE_STUB("vk_sampler_destroy"); }
+static uint16_t nvmtl_stub_vk_set_accelerator(mach_port_t accel) { NVMTL_BE_STUB("vk_set_accelerator"); return 0; }
+static int nvmtl_stub_vk_submit_begin_at(nvk_cmdbuf *c, nvmtl_inflight *f, const char *who) { NVMTL_BE_STUB("vk_submit_begin_at"); return -1; }
+static int nvmtl_stub_vk_submit_finish(nvmtl_inflight *f) { NVMTL_BE_STUB("vk_submit_finish"); return -1; }
+static int nvmtl_stub_vk_submit_wait_at(nvk_cmdbuf *c, const char *who) { NVMTL_BE_STUB("vk_submit_wait_at"); return -1; }
+static void nvmtl_stub_vk_surf_done(uint32_t surface_id, uint64_t seq) { NVMTL_BE_STUB("vk_surf_done"); }
+static uint64_t nvmtl_stub_vk_surf_pending(uint32_t surface_id) { NVMTL_BE_STUB("vk_surf_pending"); return 0; }
+static void nvmtl_stub_vk_surf_publish(uint32_t surface_id) { NVMTL_BE_STUB("vk_surf_publish"); }
+static int nvmtl_stub_vk_surf_sync_waits(void) { NVMTL_BE_STUB("vk_surf_sync_waits"); return -1; }
+static int nvmtl_stub_vk_surface_dirty(uint32_t surfaceID, uint32_t plane) { NVMTL_BE_STUB("vk_surface_dirty"); return -1; }
+static int nvmtl_stub_vk_surface_expect(uint32_t surface, const void *base, size_t len) { NVMTL_BE_STUB("vk_surface_expect"); return -1; }
+static int nvmtl_stub_vk_surface_share_on(void) { NVMTL_BE_STUB("vk_surface_share_on"); return 0; }
+static int nvmtl_stub_vk_surface_vram(uint32_t surfaceID, uint32_t plane, size_t need, nvk_buffer *out) { NVMTL_BE_STUB("vk_surface_vram"); return -1; }
+static int nvmtl_stub_vk_texel_on(void) { NVMTL_BE_STUB("vk_texel_on"); return 0; }
+static int nvmtl_stub_vk_texel_view_create(nvk_buffer *b, size_t offset, size_t range, uint32_t vkfmt, int storage, void **alias, void **view, int *storage_ok) { NVMTL_BE_STUB("vk_texel_view_create"); return -1; }
+static void nvmtl_stub_vk_texel_view_destroy(void *alias, void *view) { NVMTL_BE_STUB("vk_texel_view_destroy"); }
+static int nvmtl_stub_vk_tg_reject(const uint32_t l[3], const uint32_t *t, const char *kernel, uint32_t lin) { NVMTL_BE_STUB("vk_tg_reject"); return -1; }
+static int nvmtl_stub_vk_trace_buffers(nvk_cmdbuf *c, char *out, size_t cap) { NVMTL_BE_STUB("vk_trace_buffers"); return -1; }
+static void * nvmtl_stub_vk_ts_pool_create(uint32_t count) { NVMTL_BE_STUB("vk_ts_pool_create"); return NULL; }
+static void nvmtl_stub_vk_ts_pool_destroy(void *pool) { NVMTL_BE_STUB("vk_ts_pool_destroy"); }
+static int nvmtl_stub_vk_ts_read(void *pool, uint32_t first, uint32_t count, uint64_t *out) { NVMTL_BE_STUB("vk_ts_read"); return -1; }
+static uint64_t nvmtl_stub_vk_vram_bytes(void) { NVMTL_BE_STUB("vk_vram_bytes"); return 0; }
+static uint64_t nvmtl_stub_vk_vram_free_now(void) { NVMTL_BE_STUB("vk_vram_free_now"); return 0; }
+static uint64_t nvmtl_stub_vk_vram_headroom(void) { NVMTL_BE_STUB("vk_vram_headroom"); return 0; }
+static int nvmtl_stub_vk_vram_room(uint64_t want) { NVMTL_BE_STUB("vk_vram_room"); return -1; }
+static int nvmtl_stub_vk_windowserver_serial(void) { NVMTL_BE_STUB("vk_windowserver_serial"); return 0; }
+static uint64_t nvmtl_stub_vk_working_set(void) { NVMTL_BE_STUB("vk_working_set"); return 0; }
+
 static const struct nvmtl_be *g_nvmtl_be = &nvmtl_be_vulkan;
+static struct nvmtl_be g_nvmtl_be_iris_table;
 static int g_nvmtl_be_iris;
 static pthread_once_t g_nvmtl_be_once = PTHREAD_ONCE_INIT;
 
-/* iris lives in libnmx_iris (Mesa built from this tree); a library made for another table is refused */
+/* iris lives in libnmx_iris (Mesa built from this tree); a library made for another table is refused. Its NULL
+ * entries are filled here: the Vulkan backend's own where the function touches no Vulkan object, a stub elsewhere. */
 static void nvmtl_backend_pick(void)
 {
     const char *want = getenv("NVMTL_BACKEND");
@@ -220,15 +491,262 @@ static void nvmtl_backend_pick(void)
     void *lib = dlopen("/Library/GPUBundles/nvmtl/libnmx_iris.dylib", RTLD_NOW | RTLD_LOCAL);
     typedef const struct nvmtl_be *(*table_fn)(uint64_t abi);
     table_fn fn = lib ? (table_fn)dlsym(lib, "nmxi_backend") : NULL;
-    const struct nvmtl_be *be = fn ? fn(NVMTL_BE_ABI) : NULL;
-    if (!be) {
+    const struct nvmtl_be *iris = fn ? fn(NVMTL_BE_ABI) : NULL;
+    if (!iris) {
         syslog(LOG_ERR, "NullMoth: %s: NVMTL_BACKEND=iris but no iris backend (%s) - staying on Vulkan", getprogname(),
                !lib ? dlerror() : !fn ? "libnmx_iris has no nmxi_backend" : "libnmx_iris was made for another table");
         return;
     }
-    g_nvmtl_be = be;
+    struct nvmtl_be *t = &g_nvmtl_be_iris_table;
+    unsigned own = 0;
+    t->core_note = iris->core_note ? (own++, iris->core_note) : nvmtl_be_vulkan.core_note;
+    t->core_take = iris->core_take ? (own++, iris->core_take) : nvmtl_be_vulkan.core_take;
+    t->image_ident = iris->image_ident ? (own++, iris->image_ident) : nvmtl_be_vulkan.image_ident;
+    t->perf_note = iris->perf_note ? (own++, iris->perf_note) : nvmtl_be_vulkan.perf_note;
+    t->perf_now = iris->perf_now ? (own++, iris->perf_now) : nvmtl_be_vulkan.perf_now;
+    t->spirv_has_index1 = iris->spirv_has_index1 ? (own++, iris->spirv_has_index1) : nvmtl_be_vulkan.spirv_has_index1;
+    t->spirv_tess_info = iris->spirv_tess_info ? (own++, iris->spirv_tess_info) : nvmtl_be_vulkan.spirv_tess_info;
+    t->vk_accel_create = iris->vk_accel_create ? (own++, iris->vk_accel_create) : nvmtl_stub_vk_accel_create;
+    t->vk_accel_destroy = iris->vk_accel_destroy ? (own++, iris->vk_accel_destroy) : nvmtl_stub_vk_accel_destroy;
+    t->vk_accel_sizes = iris->vk_accel_sizes ? (own++, iris->vk_accel_sizes) : nvmtl_stub_vk_accel_sizes;
+    t->vk_allocated_bytes = iris->vk_allocated_bytes ? (own++, iris->vk_allocated_bytes) : nvmtl_stub_vk_allocated_bytes;
+    t->vk_bind_buffer = iris->vk_bind_buffer ? (own++, iris->vk_bind_buffer) : nvmtl_stub_vk_bind_buffer;
+    t->vk_bind_buffer_offset = iris->vk_bind_buffer_offset ? (own++, iris->vk_bind_buffer_offset) : nvmtl_stub_vk_bind_buffer_offset;
+    t->vk_bind_counts = iris->vk_bind_counts ? (own++, iris->vk_bind_counts) : nvmtl_be_vulkan.vk_bind_counts;
+    t->vk_bind_parked_sampler = iris->vk_bind_parked_sampler ? (own++, iris->vk_bind_parked_sampler) : nvmtl_stub_vk_bind_parked_sampler;
+    t->vk_bind_sampler = iris->vk_bind_sampler ? (own++, iris->vk_bind_sampler) : nvmtl_stub_vk_bind_sampler;
+    t->vk_bind_storage_view = iris->vk_bind_storage_view ? (own++, iris->vk_bind_storage_view) : nvmtl_stub_vk_bind_storage_view;
+    t->vk_bind_texel_view = iris->vk_bind_texel_view ? (own++, iris->vk_bind_texel_view) : nvmtl_stub_vk_bind_texel_view;
+    t->vk_bind_texture = iris->vk_bind_texture ? (own++, iris->vk_bind_texture) : nvmtl_stub_vk_bind_texture;
+    t->vk_bind_texture_view = iris->vk_bind_texture_view ? (own++, iris->vk_bind_texture_view) : nvmtl_stub_vk_bind_texture_view;
+    t->vk_bind_time_take = iris->vk_bind_time_take ? (own++, iris->vk_bind_time_take) : nvmtl_be_vulkan.vk_bind_time_take;
+    t->vk_bindless_drop = iris->vk_bindless_drop ? (own++, iris->vk_bindless_drop) : nvmtl_stub_vk_bindless_drop;
+    t->vk_bindless_put = iris->vk_bindless_put ? (own++, iris->vk_bindless_put) : nvmtl_stub_vk_bindless_put;
+    t->vk_bindless_rewrite = iris->vk_bindless_rewrite ? (own++, iris->vk_bindless_rewrite) : nvmtl_stub_vk_bindless_rewrite;
+    t->vk_bp_time_take = iris->vk_bp_time_take ? (own++, iris->vk_bp_time_take) : nvmtl_be_vulkan.vk_bp_time_take;
+    t->vk_bpt_time_take = iris->vk_bpt_time_take ? (own++, iris->vk_bpt_time_take) : nvmtl_be_vulkan.vk_bpt_time_take;
+    t->vk_buffer_address = iris->vk_buffer_address ? (own++, iris->vk_buffer_address) : nvmtl_stub_vk_buffer_address;
+    t->vk_buffer_create = iris->vk_buffer_create ? (own++, iris->vk_buffer_create) : nvmtl_stub_vk_buffer_create;
+    t->vk_buffer_create_placed = iris->vk_buffer_create_placed ? (own++, iris->vk_buffer_create_placed) : nvmtl_stub_vk_buffer_create_placed;
+    t->vk_buffer_destroy = iris->vk_buffer_destroy ? (own++, iris->vk_buffer_destroy) : nvmtl_stub_vk_buffer_destroy;
+    t->vk_buffer_import_host = iris->vk_buffer_import_host ? (own++, iris->vk_buffer_import_host) : nvmtl_stub_vk_buffer_import_host;
+    t->vk_buffer_migrate = iris->vk_buffer_migrate ? (own++, iris->vk_buffer_migrate) : nvmtl_stub_vk_buffer_migrate;
+    t->vk_buffer_retire = iris->vk_buffer_retire ? (own++, iris->vk_buffer_retire) : nvmtl_stub_vk_buffer_retire;
+    t->vk_buffer_size_align = iris->vk_buffer_size_align ? (own++, iris->vk_buffer_size_align) : nvmtl_stub_vk_buffer_size_align;
+    t->vk_clear_take = iris->vk_clear_take ? (own++, iris->vk_clear_take) : nvmtl_be_vulkan.vk_clear_take;
+    t->vk_clock_refresh = iris->vk_clock_refresh ? (own++, iris->vk_clock_refresh) : nvmtl_stub_vk_clock_refresh;
+    t->vk_cmd_abandon = iris->vk_cmd_abandon ? (own++, iris->vk_cmd_abandon) : nvmtl_stub_vk_cmd_abandon;
+    t->vk_cmd_alloc_occlusion = iris->vk_cmd_alloc_occlusion ? (own++, iris->vk_cmd_alloc_occlusion) : nvmtl_stub_vk_cmd_alloc_occlusion;
+    t->vk_cmd_attachment_view = iris->vk_cmd_attachment_view ? (own++, iris->vk_cmd_attachment_view) : nvmtl_stub_vk_cmd_attachment_view;
+    t->vk_cmd_attachment_view_fmt = iris->vk_cmd_attachment_view_fmt ? (own++, iris->vk_cmd_attachment_view_fmt) : nvmtl_stub_vk_cmd_attachment_view_fmt;
+    t->vk_cmd_attachment_view_n = iris->vk_cmd_attachment_view_n ? (own++, iris->vk_cmd_attachment_view_n) : nvmtl_stub_vk_cmd_attachment_view_n;
+    t->vk_cmd_barrier = iris->vk_cmd_barrier ? (own++, iris->vk_cmd_barrier) : nvmtl_stub_vk_cmd_barrier;
+    t->vk_cmd_barrier_c2c = iris->vk_cmd_barrier_c2c ? (own++, iris->vk_cmd_barrier_c2c) : nvmtl_stub_vk_cmd_barrier_c2c;
+    t->vk_cmd_begin = iris->vk_cmd_begin ? (own++, iris->vk_cmd_begin) : nvmtl_stub_vk_cmd_begin;
+    t->vk_cmd_begin_occlusion = iris->vk_cmd_begin_occlusion ? (own++, iris->vk_cmd_begin_occlusion) : nvmtl_stub_vk_cmd_begin_occlusion;
+    t->vk_cmd_begin_pass = iris->vk_cmd_begin_pass ? (own++, iris->vk_cmd_begin_pass) : nvmtl_stub_vk_cmd_begin_pass;
+    t->vk_cmd_begin_render = iris->vk_cmd_begin_render ? (own++, iris->vk_cmd_begin_render) : nvmtl_stub_vk_cmd_begin_render;
+    t->vk_cmd_begin_render_ex = iris->vk_cmd_begin_render_ex ? (own++, iris->vk_cmd_begin_render_ex) : nvmtl_stub_vk_cmd_begin_render_ex;
+    t->vk_cmd_begin_render_ms = iris->vk_cmd_begin_render_ms ? (own++, iris->vk_cmd_begin_render_ms) : nvmtl_stub_vk_cmd_begin_render_ms;
+    t->vk_cmd_bind_pipeline = iris->vk_cmd_bind_pipeline ? (own++, iris->vk_cmd_bind_pipeline) : nvmtl_stub_vk_cmd_bind_pipeline;
+    t->vk_cmd_bind_set = iris->vk_cmd_bind_set ? (own++, iris->vk_cmd_bind_set) : nvmtl_stub_vk_cmd_bind_set;
+    t->vk_cmd_blit_image_2d = iris->vk_cmd_blit_image_2d ? (own++, iris->vk_cmd_blit_image_2d) : nvmtl_stub_vk_cmd_blit_image_2d;
+    t->vk_cmd_build_accel = iris->vk_cmd_build_accel ? (own++, iris->vk_cmd_build_accel) : nvmtl_stub_vk_cmd_build_accel;
+    t->vk_cmd_clear_image = iris->vk_cmd_clear_image ? (own++, iris->vk_cmd_clear_image) : nvmtl_stub_vk_cmd_clear_image;
+    t->vk_cmd_copy_accel = iris->vk_cmd_copy_accel ? (own++, iris->vk_cmd_copy_accel) : nvmtl_stub_vk_cmd_copy_accel;
+    t->vk_cmd_copy_buffer = iris->vk_cmd_copy_buffer ? (own++, iris->vk_cmd_copy_buffer) : nvmtl_stub_vk_cmd_copy_buffer;
+    t->vk_cmd_copy_buffer_to_image_layer = iris->vk_cmd_copy_buffer_to_image_layer ? (own++, iris->vk_cmd_copy_buffer_to_image_layer) : nvmtl_stub_vk_cmd_copy_buffer_to_image_layer;
+    t->vk_cmd_copy_buffer_to_image_level_layer = iris->vk_cmd_copy_buffer_to_image_level_layer ? (own++, iris->vk_cmd_copy_buffer_to_image_level_layer) : nvmtl_stub_vk_cmd_copy_buffer_to_image_level_layer;
+    t->vk_cmd_copy_image = iris->vk_cmd_copy_image ? (own++, iris->vk_cmd_copy_image) : nvmtl_stub_vk_cmd_copy_image;
+    t->vk_cmd_copy_image_sub = iris->vk_cmd_copy_image_sub ? (own++, iris->vk_cmd_copy_image_sub) : nvmtl_stub_vk_cmd_copy_image_sub;
+    t->vk_cmd_copy_image_sub3 = iris->vk_cmd_copy_image_sub3 ? (own++, iris->vk_cmd_copy_image_sub3) : nvmtl_stub_vk_cmd_copy_image_sub3;
+    t->vk_cmd_copy_image_to_buffer_layer = iris->vk_cmd_copy_image_to_buffer_layer ? (own++, iris->vk_cmd_copy_image_to_buffer_layer) : nvmtl_stub_vk_cmd_copy_image_to_buffer_layer;
+    t->vk_cmd_copy_image_to_buffer_level_layer = iris->vk_cmd_copy_image_to_buffer_level_layer ? (own++, iris->vk_cmd_copy_image_to_buffer_level_layer) : nvmtl_stub_vk_cmd_copy_image_to_buffer_level_layer;
+    t->vk_cmd_copy_occlusion = iris->vk_cmd_copy_occlusion ? (own++, iris->vk_cmd_copy_occlusion) : nvmtl_stub_vk_cmd_copy_occlusion;
+    t->vk_cmd_counts = iris->vk_cmd_counts ? (own++, iris->vk_cmd_counts) : nvmtl_be_vulkan.vk_cmd_counts;
+    t->vk_cmd_dispatch = iris->vk_cmd_dispatch ? (own++, iris->vk_cmd_dispatch) : nvmtl_stub_vk_cmd_dispatch;
+    t->vk_cmd_dispatch_indirect = iris->vk_cmd_dispatch_indirect ? (own++, iris->vk_cmd_dispatch_indirect) : nvmtl_stub_vk_cmd_dispatch_indirect;
+    t->vk_cmd_dispatch_indirect_tg = iris->vk_cmd_dispatch_indirect_tg ? (own++, iris->vk_cmd_dispatch_indirect_tg) : nvmtl_stub_vk_cmd_dispatch_indirect_tg;
+    t->vk_cmd_dispatch_sass = iris->vk_cmd_dispatch_sass ? (own++, iris->vk_cmd_dispatch_sass) : nvmtl_stub_vk_cmd_dispatch_sass;
+    t->vk_cmd_dispatch_threads = iris->vk_cmd_dispatch_threads ? (own++, iris->vk_cmd_dispatch_threads) : nvmtl_stub_vk_cmd_dispatch_threads;
+    t->vk_cmd_draw = iris->vk_cmd_draw ? (own++, iris->vk_cmd_draw) : nvmtl_stub_vk_cmd_draw;
+    t->vk_cmd_draw_indexed = iris->vk_cmd_draw_indexed ? (own++, iris->vk_cmd_draw_indexed) : nvmtl_stub_vk_cmd_draw_indexed;
+    t->vk_cmd_draw_indexed_indirect = iris->vk_cmd_draw_indexed_indirect ? (own++, iris->vk_cmd_draw_indexed_indirect) : nvmtl_stub_vk_cmd_draw_indexed_indirect;
+    t->vk_cmd_draw_indirect = iris->vk_cmd_draw_indirect ? (own++, iris->vk_cmd_draw_indirect) : nvmtl_stub_vk_cmd_draw_indirect;
+    t->vk_cmd_draw_patches = iris->vk_cmd_draw_patches ? (own++, iris->vk_cmd_draw_patches) : nvmtl_stub_vk_cmd_draw_patches;
+    t->vk_cmd_empty_pass = iris->vk_cmd_empty_pass ? (own++, iris->vk_cmd_empty_pass) : nvmtl_stub_vk_cmd_empty_pass;
+    t->vk_cmd_end_occlusion = iris->vk_cmd_end_occlusion ? (own++, iris->vk_cmd_end_occlusion) : nvmtl_stub_vk_cmd_end_occlusion;
+    t->vk_cmd_end_render = iris->vk_cmd_end_render ? (own++, iris->vk_cmd_end_render) : nvmtl_stub_vk_cmd_end_render;
+    t->vk_cmd_fill_buffer = iris->vk_cmd_fill_buffer ? (own++, iris->vk_cmd_fill_buffer) : nvmtl_stub_vk_cmd_fill_buffer;
+    t->vk_cmd_image_gen_mipmaps = iris->vk_cmd_image_gen_mipmaps ? (own++, iris->vk_cmd_image_gen_mipmaps) : nvmtl_stub_vk_cmd_image_gen_mipmaps;
+    t->vk_cmd_prepare_sampled_image = iris->vk_cmd_prepare_sampled_image ? (own++, iris->vk_cmd_prepare_sampled_image) : nvmtl_stub_vk_cmd_prepare_sampled_image;
+    t->vk_cmd_retire_occlusion = iris->vk_cmd_retire_occlusion ? (own++, iris->vk_cmd_retire_occlusion) : nvmtl_stub_vk_cmd_retire_occlusion;
+    t->vk_cmd_retire_view = iris->vk_cmd_retire_view ? (own++, iris->vk_cmd_retire_view) : nvmtl_stub_vk_cmd_retire_view;
+    t->vk_cmd_set_blend_color = iris->vk_cmd_set_blend_color ? (own++, iris->vk_cmd_set_blend_color) : nvmtl_stub_vk_cmd_set_blend_color;
+    t->vk_cmd_set_cull = iris->vk_cmd_set_cull ? (own++, iris->vk_cmd_set_cull) : nvmtl_stub_vk_cmd_set_cull;
+    t->vk_cmd_set_depth = iris->vk_cmd_set_depth ? (own++, iris->vk_cmd_set_depth) : nvmtl_stub_vk_cmd_set_depth;
+    t->vk_cmd_set_depth_bias = iris->vk_cmd_set_depth_bias ? (own++, iris->vk_cmd_set_depth_bias) : nvmtl_stub_vk_cmd_set_depth_bias;
+    t->vk_cmd_set_depth_clip = iris->vk_cmd_set_depth_clip ? (own++, iris->vk_cmd_set_depth_clip) : nvmtl_stub_vk_cmd_set_depth_clip;
+    t->vk_cmd_set_line_width = iris->vk_cmd_set_line_width ? (own++, iris->vk_cmd_set_line_width) : nvmtl_stub_vk_cmd_set_line_width;
+    t->vk_cmd_set_polygon_mode = iris->vk_cmd_set_polygon_mode ? (own++, iris->vk_cmd_set_polygon_mode) : nvmtl_stub_vk_cmd_set_polygon_mode;
+    t->vk_cmd_set_provoking = iris->vk_cmd_set_provoking ? (own++, iris->vk_cmd_set_provoking) : nvmtl_stub_vk_cmd_set_provoking;
+    t->vk_cmd_set_scissor = iris->vk_cmd_set_scissor ? (own++, iris->vk_cmd_set_scissor) : nvmtl_stub_vk_cmd_set_scissor;
+    t->vk_cmd_set_stencil = iris->vk_cmd_set_stencil ? (own++, iris->vk_cmd_set_stencil) : nvmtl_stub_vk_cmd_set_stencil;
+    t->vk_cmd_set_stencil_ref = iris->vk_cmd_set_stencil_ref ? (own++, iris->vk_cmd_set_stencil_ref) : nvmtl_stub_vk_cmd_set_stencil_ref;
+    t->vk_cmd_set_topology = iris->vk_cmd_set_topology ? (own++, iris->vk_cmd_set_topology) : nvmtl_stub_vk_cmd_set_topology;
+    t->vk_cmd_set_topology_restart = iris->vk_cmd_set_topology_restart ? (own++, iris->vk_cmd_set_topology_restart) : nvmtl_stub_vk_cmd_set_topology_restart;
+    t->vk_cmd_set_viewport = iris->vk_cmd_set_viewport ? (own++, iris->vk_cmd_set_viewport) : nvmtl_stub_vk_cmd_set_viewport;
+    t->vk_cmd_sum_occlusion = iris->vk_cmd_sum_occlusion ? (own++, iris->vk_cmd_sum_occlusion) : nvmtl_stub_vk_cmd_sum_occlusion;
+    t->vk_cmd_ts_resolve = iris->vk_cmd_ts_resolve ? (own++, iris->vk_cmd_ts_resolve) : nvmtl_stub_vk_cmd_ts_resolve;
+    t->vk_cmd_ts_write = iris->vk_cmd_ts_write ? (own++, iris->vk_cmd_ts_write) : nvmtl_stub_vk_cmd_ts_write;
+    t->vk_cmd_vertex_inputs = iris->vk_cmd_vertex_inputs ? (own++, iris->vk_cmd_vertex_inputs) : nvmtl_stub_vk_cmd_vertex_inputs;
+    t->vk_cmd_write_word = iris->vk_cmd_write_word ? (own++, iris->vk_cmd_write_word) : nvmtl_stub_vk_cmd_write_word;
+    t->vk_cmp_take = iris->vk_cmp_take ? (own++, iris->vk_cmp_take) : nvmtl_be_vulkan.vk_cmp_take;
+    t->vk_command_pool_stats = iris->vk_command_pool_stats ? (own++, iris->vk_command_pool_stats) : nvmtl_be_vulkan.vk_command_pool_stats;
+    t->vk_compute_pipeline_create = iris->vk_compute_pipeline_create ? (own++, iris->vk_compute_pipeline_create) : nvmtl_stub_vk_compute_pipeline_create;
+    t->vk_convert_instances = iris->vk_convert_instances ? (own++, iris->vk_convert_instances) : nvmtl_stub_vk_convert_instances;
+    t->vk_copy_aspect_override = iris->vk_copy_aspect_override ? (own++, iris->vk_copy_aspect_override) : nvmtl_stub_vk_copy_aspect_override;
+    t->vk_copy_buffer = iris->vk_copy_buffer ? (own++, iris->vk_copy_buffer) : nvmtl_stub_vk_copy_buffer;
+    t->vk_copy_buffer_to_image = iris->vk_copy_buffer_to_image ? (own++, iris->vk_copy_buffer_to_image) : nvmtl_stub_vk_copy_buffer_to_image;
+    t->vk_copy_buffer_to_image_layer = iris->vk_copy_buffer_to_image_layer ? (own++, iris->vk_copy_buffer_to_image_layer) : nvmtl_stub_vk_copy_buffer_to_image_layer;
+    t->vk_copy_image = iris->vk_copy_image ? (own++, iris->vk_copy_image) : nvmtl_stub_vk_copy_image;
+    t->vk_copy_image_to_buffer = iris->vk_copy_image_to_buffer ? (own++, iris->vk_copy_image_to_buffer) : nvmtl_stub_vk_copy_image_to_buffer;
+    t->vk_copy_image_to_buffer_layer = iris->vk_copy_image_to_buffer_layer ? (own++, iris->vk_copy_image_to_buffer_layer) : nvmtl_stub_vk_copy_image_to_buffer_layer;
+    t->vk_counts = iris->vk_counts ? (own++, iris->vk_counts) : nvmtl_be_vulkan.vk_counts;
+    t->vk_depth_create = iris->vk_depth_create ? (own++, iris->vk_depth_create) : nvmtl_stub_vk_depth_create;
+    t->vk_depth_create_ex = iris->vk_depth_create_ex ? (own++, iris->vk_depth_create_ex) : nvmtl_stub_vk_depth_create_ex;
+    t->vk_depth_create_ex_placed = iris->vk_depth_create_ex_placed ? (own++, iris->vk_depth_create_ex_placed) : nvmtl_stub_vk_depth_create_ex_placed;
+    t->vk_depth_create_full = iris->vk_depth_create_full ? (own++, iris->vk_depth_create_full) : nvmtl_stub_vk_depth_create_full;
+    t->vk_depth_create_ms = iris->vk_depth_create_ms ? (own++, iris->vk_depth_create_ms) : nvmtl_stub_vk_depth_create_ms;
+    t->vk_device_name = iris->vk_device_name ? (own++, iris->vk_device_name) : nvmtl_stub_vk_device_name;
+    t->vk_diagnostic_policy = iris->vk_diagnostic_policy ? (own++, iris->vk_diagnostic_policy) : nvmtl_be_vulkan.vk_diagnostic_policy;
+    t->vk_ds_time_take = iris->vk_ds_time_take ? (own++, iris->vk_ds_time_take) : nvmtl_be_vulkan.vk_ds_time_take;
+    t->vk_dual_src = iris->vk_dual_src ? (own++, iris->vk_dual_src) : nvmtl_stub_vk_dual_src;
+    t->vk_emb_note = iris->vk_emb_note ? (own++, iris->vk_emb_note) : nvmtl_stub_vk_emb_note;
+    t->vk_emb_same = iris->vk_emb_same ? (own++, iris->vk_emb_same) : nvmtl_stub_vk_emb_same;
+    t->vk_fb_time_take = iris->vk_fb_time_take ? (own++, iris->vk_fb_time_take) : nvmtl_be_vulkan.vk_fb_time_take;
+    t->vk_fill_buffer = iris->vk_fill_buffer ? (own++, iris->vk_fill_buffer) : nvmtl_stub_vk_fill_buffer;
+    t->vk_format_block = iris->vk_format_block ? (own++, iris->vk_format_block) : nvmtl_stub_vk_format_block;
+    t->vk_format_is_storage = iris->vk_format_is_storage ? (own++, iris->vk_format_is_storage) : nvmtl_stub_vk_format_is_storage;
+    t->vk_gpu_timestamp = iris->vk_gpu_timestamp ? (own++, iris->vk_gpu_timestamp) : nvmtl_stub_vk_gpu_timestamp;
+    t->vk_gsub_nvk_stats = iris->vk_gsub_nvk_stats ? (own++, iris->vk_gsub_nvk_stats) : nvmtl_be_vulkan.vk_gsub_nvk_stats;
+    t->vk_has_unified_memory = iris->vk_has_unified_memory ? (own++, iris->vk_has_unified_memory) : nvmtl_stub_vk_has_unified_memory;
+    t->vk_have_polygon_mode = iris->vk_have_polygon_mode ? (own++, iris->vk_have_polygon_mode) : nvmtl_stub_vk_have_polygon_mode;
+    t->vk_have_provoking_last = iris->vk_have_provoking_last ? (own++, iris->vk_have_provoking_last) : nvmtl_stub_vk_have_provoking_last;
+    t->vk_heap_create = iris->vk_heap_create ? (own++, iris->vk_heap_create) : nvmtl_stub_vk_heap_create;
+    t->vk_heap_destroy = iris->vk_heap_destroy ? (own++, iris->vk_heap_destroy) : nvmtl_stub_vk_heap_destroy;
+    t->vk_host_import_align = iris->vk_host_import_align ? (own++, iris->vk_host_import_align) : nvmtl_stub_vk_host_import_align;
+    t->vk_image_create = iris->vk_image_create ? (own++, iris->vk_image_create) : nvmtl_stub_vk_image_create;
+    t->vk_image_create_buffer_alias = iris->vk_image_create_buffer_alias ? (own++, iris->vk_image_create_buffer_alias) : nvmtl_stub_vk_image_create_buffer_alias;
+    t->vk_image_create_buffer_alias_mod = iris->vk_image_create_buffer_alias_mod ? (own++, iris->vk_image_create_buffer_alias_mod) : nvmtl_stub_vk_image_create_buffer_alias_mod;
+    t->vk_image_create_ex = iris->vk_image_create_ex ? (own++, iris->vk_image_create_ex) : nvmtl_stub_vk_image_create_ex;
+    t->vk_image_create_ex2 = iris->vk_image_create_ex2 ? (own++, iris->vk_image_create_ex2) : nvmtl_stub_vk_image_create_ex2;
+    t->vk_image_create_fmt = iris->vk_image_create_fmt ? (own++, iris->vk_image_create_fmt) : nvmtl_stub_vk_image_create_fmt;
+    t->vk_image_create_mips = iris->vk_image_create_mips ? (own++, iris->vk_image_create_mips) : nvmtl_stub_vk_image_create_mips;
+    t->vk_image_create_ms = iris->vk_image_create_ms ? (own++, iris->vk_image_create_ms) : nvmtl_stub_vk_image_create_ms;
+    t->vk_image_create_ms_full = iris->vk_image_create_ms_full ? (own++, iris->vk_image_create_ms_full) : nvmtl_stub_vk_image_create_ms_full;
+    t->vk_image_create_typed = iris->vk_image_create_typed ? (own++, iris->vk_image_create_typed) : nvmtl_stub_vk_image_create_typed;
+    t->vk_image_create_typed_placed = iris->vk_image_create_typed_placed ? (own++, iris->vk_image_create_typed_placed) : nvmtl_stub_vk_image_create_typed_placed;
+    t->vk_image_destroy = iris->vk_image_destroy ? (own++, iris->vk_image_destroy) : nvmtl_stub_vk_image_destroy;
+    t->vk_image_free_backing = iris->vk_image_free_backing ? (own++, iris->vk_image_free_backing) : nvmtl_stub_vk_image_free_backing;
+    t->vk_image_gen_mipmaps = iris->vk_image_gen_mipmaps ? (own++, iris->vk_image_gen_mipmaps) : nvmtl_stub_vk_image_gen_mipmaps;
+    t->vk_image_migrate = iris->vk_image_migrate ? (own++, iris->vk_image_migrate) : nvmtl_stub_vk_image_migrate;
+    t->vk_image_placed_fits = iris->vk_image_placed_fits ? (own++, iris->vk_image_placed_fits) : nvmtl_stub_vk_image_placed_fits;
+    t->vk_image_read = iris->vk_image_read ? (own++, iris->vk_image_read) : nvmtl_stub_vk_image_read;
+    t->vk_image_read_region = iris->vk_image_read_region ? (own++, iris->vk_image_read_region) : nvmtl_stub_vk_image_read_region;
+    t->vk_image_read_region_level = iris->vk_image_read_region_level ? (own++, iris->vk_image_read_region_level) : nvmtl_stub_vk_image_read_region_level;
+    t->vk_image_read_region_level_layer = iris->vk_image_read_region_level_layer ? (own++, iris->vk_image_read_region_level_layer) : nvmtl_stub_vk_image_read_region_level_layer;
+    t->vk_image_reback = iris->vk_image_reback ? (own++, iris->vk_image_reback) : nvmtl_stub_vk_image_reback;
+    t->vk_image_size_align = iris->vk_image_size_align ? (own++, iris->vk_image_size_align) : nvmtl_stub_vk_image_size_align;
+    t->vk_image_upload_barrier = iris->vk_image_upload_barrier ? (own++, iris->vk_image_upload_barrier) : nvmtl_stub_vk_image_upload_barrier;
+    t->vk_image_view_create = iris->vk_image_view_create ? (own++, iris->vk_image_view_create) : nvmtl_stub_vk_image_view_create;
+    t->vk_image_view_create_aspect = iris->vk_image_view_create_aspect ? (own++, iris->vk_image_view_create_aspect) : nvmtl_stub_vk_image_view_create_aspect;
+    t->vk_image_view_create_ex = iris->vk_image_view_create_ex ? (own++, iris->vk_image_view_create_ex) : nvmtl_stub_vk_image_view_create_ex;
+    t->vk_image_view_create_range = iris->vk_image_view_create_range ? (own++, iris->vk_image_view_create_range) : nvmtl_stub_vk_image_view_create_range;
+    t->vk_image_view_create_range_aspect = iris->vk_image_view_create_range_aspect ? (own++, iris->vk_image_view_create_range_aspect) : nvmtl_stub_vk_image_view_create_range_aspect;
+    t->vk_image_view_create_range_swz = iris->vk_image_view_create_range_swz ? (own++, iris->vk_image_view_create_range_swz) : nvmtl_stub_vk_image_view_create_range_swz;
+    t->vk_image_view_destroy = iris->vk_image_view_destroy ? (own++, iris->vk_image_view_destroy) : nvmtl_stub_vk_image_view_destroy;
+    t->vk_image_write = iris->vk_image_write ? (own++, iris->vk_image_write) : nvmtl_stub_vk_image_write;
+    t->vk_image_write_region = iris->vk_image_write_region ? (own++, iris->vk_image_write_region) : nvmtl_stub_vk_image_write_region;
+    t->vk_image_write_region_level = iris->vk_image_write_region_level ? (own++, iris->vk_image_write_region_level) : nvmtl_stub_vk_image_write_region_level;
+    t->vk_image_write_region_level_layer = iris->vk_image_write_region_level_layer ? (own++, iris->vk_image_write_region_level_layer) : nvmtl_stub_vk_image_write_region_level_layer;
+    t->vk_inflight_free = iris->vk_inflight_free ? (own++, iris->vk_inflight_free) : nvmtl_stub_vk_inflight_free;
+    t->vk_inflight_new = iris->vk_inflight_new ? (own++, iris->vk_inflight_new) : nvmtl_stub_vk_inflight_new;
+    t->vk_init = iris->vk_init ? (own++, iris->vk_init) : nvmtl_stub_vk_init;
+    t->vk_interval_seconds = iris->vk_interval_seconds ? (own++, iris->vk_interval_seconds) : nvmtl_stub_vk_interval_seconds;
+    t->vk_ipark_trim = iris->vk_ipark_trim ? (own++, iris->vk_ipark_trim) : nvmtl_stub_vk_ipark_trim;
+    t->vk_limits = iris->vk_limits ? (own++, iris->vk_limits) : nvmtl_stub_vk_limits;
+    t->vk_mem_split = iris->vk_mem_split ? (own++, iris->vk_mem_split) : nvmtl_stub_vk_mem_split;
+    t->vk_mesa_census = iris->vk_mesa_census ? (own++, iris->vk_mesa_census) : nvmtl_be_vulkan.vk_mesa_census;
+    t->vk_mig_batch_begin = iris->vk_mig_batch_begin ? (own++, iris->vk_mig_batch_begin) : nvmtl_stub_vk_mig_batch_begin;
+    t->vk_mig_batch_end = iris->vk_mig_batch_end ? (own++, iris->vk_mig_batch_end) : nvmtl_stub_vk_mig_batch_end;
+    t->vk_parked_samplers_keep = iris->vk_parked_samplers_keep ? (own++, iris->vk_parked_samplers_keep) : nvmtl_stub_vk_parked_samplers_keep;
+    t->vk_pass_kind = iris->vk_pass_kind ? (own++, iris->vk_pass_kind) : nvmtl_stub_vk_pass_kind;
+    t->vk_pipeline_compatible = iris->vk_pipeline_compatible ? (own++, iris->vk_pipeline_compatible) : nvmtl_stub_vk_pipeline_compatible;
+    t->vk_pipeline_create = iris->vk_pipeline_create ? (own++, iris->vk_pipeline_create) : nvmtl_stub_vk_pipeline_create;
+    t->vk_pipeline_create_blend = iris->vk_pipeline_create_blend ? (own++, iris->vk_pipeline_create_blend) : nvmtl_stub_vk_pipeline_create_blend;
+    t->vk_pipeline_create_depth = iris->vk_pipeline_create_depth ? (own++, iris->vk_pipeline_create_depth) : nvmtl_stub_vk_pipeline_create_depth;
+    t->vk_pipeline_create_ex = iris->vk_pipeline_create_ex ? (own++, iris->vk_pipeline_create_ex) : nvmtl_stub_vk_pipeline_create_ex;
+    t->vk_pipeline_create_ex2 = iris->vk_pipeline_create_ex2 ? (own++, iris->vk_pipeline_create_ex2) : nvmtl_stub_vk_pipeline_create_ex2;
+    t->vk_pipeline_create_fmt = iris->vk_pipeline_create_fmt ? (own++, iris->vk_pipeline_create_fmt) : nvmtl_stub_vk_pipeline_create_fmt;
+    t->vk_pipeline_create_rt = iris->vk_pipeline_create_rt ? (own++, iris->vk_pipeline_create_rt) : nvmtl_stub_vk_pipeline_create_rt;
+    t->vk_pipeline_create_tess = iris->vk_pipeline_create_tess ? (own++, iris->vk_pipeline_create_tess) : nvmtl_stub_vk_pipeline_create_tess;
+    t->vk_pipeline_create_vin = iris->vk_pipeline_create_vin ? (own++, iris->vk_pipeline_create_vin) : nvmtl_stub_vk_pipeline_create_vin;
+    t->vk_pipeline_create_vin_ms = iris->vk_pipeline_create_vin_ms ? (own++, iris->vk_pipeline_create_vin_ms) : nvmtl_stub_vk_pipeline_create_vin_ms;
+    t->vk_pipeline_destroy = iris->vk_pipeline_destroy ? (own++, iris->vk_pipeline_destroy) : nvmtl_stub_vk_pipeline_destroy;
+    t->vk_pipeline_sig = iris->vk_pipeline_sig ? (own++, iris->vk_pipeline_sig) : nvmtl_stub_vk_pipeline_sig;
+    t->vk_pipeline_stats = iris->vk_pipeline_stats ? (own++, iris->vk_pipeline_stats) : nvmtl_stub_vk_pipeline_stats;
+    t->vk_pre_copy = iris->vk_pre_copy ? (own++, iris->vk_pre_copy) : nvmtl_stub_vk_pre_copy;
+    t->vk_pre_fill = iris->vk_pre_fill ? (own++, iris->vk_pre_fill) : nvmtl_stub_vk_pre_fill;
+    t->vk_pre_hold = iris->vk_pre_hold ? (own++, iris->vk_pre_hold) : nvmtl_stub_vk_pre_hold;
+    t->vk_pre_open = iris->vk_pre_open ? (own++, iris->vk_pre_open) : nvmtl_stub_vk_pre_open;
+    t->vk_pt_note = iris->vk_pt_note ? (own++, iris->vk_pt_note) : nvmtl_stub_vk_pt_note;
+    t->vk_pubcaps = iris->vk_pubcaps ? (own++, iris->vk_pubcaps) : nvmtl_stub_vk_pubcaps;
+    t->vk_queue_create = iris->vk_queue_create ? (own++, iris->vk_queue_create) : nvmtl_stub_vk_queue_create;
+    t->vk_queue_destroy = iris->vk_queue_destroy ? (own++, iris->vk_queue_destroy) : nvmtl_stub_vk_queue_destroy;
+    t->vk_res1_stats = iris->vk_res1_stats ? (own++, iris->vk_res1_stats) : nvmtl_be_vulkan.vk_res1_stats;
+    t->vk_res2_stats = iris->vk_res2_stats ? (own++, iris->vk_res2_stats) : nvmtl_be_vulkan.vk_res2_stats;
+    t->vk_res3_stats = iris->vk_res3_stats ? (own++, iris->vk_res3_stats) : nvmtl_be_vulkan.vk_res3_stats;
+    t->vk_rp_time_take = iris->vk_rp_time_take ? (own++, iris->vk_rp_time_take) : nvmtl_be_vulkan.vk_rp_time_take;
+    t->vk_rt_available = iris->vk_rt_available ? (own++, iris->vk_rt_available) : nvmtl_stub_vk_rt_available;
+    t->vk_sample_positions_backend = iris->vk_sample_positions_backend ? (own++, iris->vk_sample_positions_backend) : nvmtl_stub_vk_sample_positions_backend;
+    t->vk_sample_positions_default = iris->vk_sample_positions_default ? (own++, iris->vk_sample_positions_default) : nvmtl_stub_vk_sample_positions_default;
+    t->vk_sampler_create = iris->vk_sampler_create ? (own++, iris->vk_sampler_create) : nvmtl_stub_vk_sampler_create;
+    t->vk_sampler_create_desc = iris->vk_sampler_create_desc ? (own++, iris->vk_sampler_create_desc) : nvmtl_stub_vk_sampler_create_desc;
+    t->vk_sampler_destroy = iris->vk_sampler_destroy ? (own++, iris->vk_sampler_destroy) : nvmtl_stub_vk_sampler_destroy;
+    t->vk_set_accelerator = iris->vk_set_accelerator ? (own++, iris->vk_set_accelerator) : nvmtl_stub_vk_set_accelerator;
+    t->vk_srgb_format = iris->vk_srgb_format ? (own++, iris->vk_srgb_format) : nvmtl_be_vulkan.vk_srgb_format;
+    t->vk_submit_begin_at = iris->vk_submit_begin_at ? (own++, iris->vk_submit_begin_at) : nvmtl_stub_vk_submit_begin_at;
+    t->vk_submit_finish = iris->vk_submit_finish ? (own++, iris->vk_submit_finish) : nvmtl_stub_vk_submit_finish;
+    t->vk_submit_wait_at = iris->vk_submit_wait_at ? (own++, iris->vk_submit_wait_at) : nvmtl_stub_vk_submit_wait_at;
+    t->vk_submit_wait_stats = iris->vk_submit_wait_stats ? (own++, iris->vk_submit_wait_stats) : nvmtl_be_vulkan.vk_submit_wait_stats;
+    t->vk_surf_done = iris->vk_surf_done ? (own++, iris->vk_surf_done) : nvmtl_stub_vk_surf_done;
+    t->vk_surf_pending = iris->vk_surf_pending ? (own++, iris->vk_surf_pending) : nvmtl_stub_vk_surf_pending;
+    t->vk_surf_publish = iris->vk_surf_publish ? (own++, iris->vk_surf_publish) : nvmtl_stub_vk_surf_publish;
+    t->vk_surf_sync_waits = iris->vk_surf_sync_waits ? (own++, iris->vk_surf_sync_waits) : nvmtl_stub_vk_surf_sync_waits;
+    t->vk_surface_dirty = iris->vk_surface_dirty ? (own++, iris->vk_surface_dirty) : nvmtl_stub_vk_surface_dirty;
+    t->vk_surface_expect = iris->vk_surface_expect ? (own++, iris->vk_surface_expect) : nvmtl_stub_vk_surface_expect;
+    t->vk_surface_share_on = iris->vk_surface_share_on ? (own++, iris->vk_surface_share_on) : nvmtl_stub_vk_surface_share_on;
+    t->vk_surface_vram = iris->vk_surface_vram ? (own++, iris->vk_surface_vram) : nvmtl_stub_vk_surface_vram;
+    t->vk_texel_on = iris->vk_texel_on ? (own++, iris->vk_texel_on) : nvmtl_stub_vk_texel_on;
+    t->vk_texel_view_create = iris->vk_texel_view_create ? (own++, iris->vk_texel_view_create) : nvmtl_stub_vk_texel_view_create;
+    t->vk_texel_view_destroy = iris->vk_texel_view_destroy ? (own++, iris->vk_texel_view_destroy) : nvmtl_stub_vk_texel_view_destroy;
+    t->vk_tg_reject = iris->vk_tg_reject ? (own++, iris->vk_tg_reject) : nvmtl_stub_vk_tg_reject;
+    t->vk_trace_buffers = iris->vk_trace_buffers ? (own++, iris->vk_trace_buffers) : nvmtl_stub_vk_trace_buffers;
+    t->vk_ts_pool_create = iris->vk_ts_pool_create ? (own++, iris->vk_ts_pool_create) : nvmtl_stub_vk_ts_pool_create;
+    t->vk_ts_pool_destroy = iris->vk_ts_pool_destroy ? (own++, iris->vk_ts_pool_destroy) : nvmtl_stub_vk_ts_pool_destroy;
+    t->vk_ts_read = iris->vk_ts_read ? (own++, iris->vk_ts_read) : nvmtl_stub_vk_ts_read;
+    t->vk_vendor = iris->vk_vendor ? (own++, iris->vk_vendor) : nvmtl_be_vulkan.vk_vendor;
+    t->vk_vram_bytes = iris->vk_vram_bytes ? (own++, iris->vk_vram_bytes) : nvmtl_stub_vk_vram_bytes;
+    t->vk_vram_free_now = iris->vk_vram_free_now ? (own++, iris->vk_vram_free_now) : nvmtl_stub_vk_vram_free_now;
+    t->vk_vram_headroom = iris->vk_vram_headroom ? (own++, iris->vk_vram_headroom) : nvmtl_stub_vk_vram_headroom;
+    t->vk_vram_room = iris->vk_vram_room ? (own++, iris->vk_vram_room) : nvmtl_stub_vk_vram_room;
+    t->vk_windowserver_serial = iris->vk_windowserver_serial ? (own++, iris->vk_windowserver_serial) : nvmtl_stub_vk_windowserver_serial;
+    t->vk_working_set = iris->vk_working_set ? (own++, iris->vk_working_set) : nvmtl_stub_vk_working_set;
+    g_nvmtl_be = t;
     g_nvmtl_be_iris = 1;
-    syslog(LOG_ERR, "NullMoth: %s: GPU backend iris (libnmx_iris, table %d functions)", getprogname(), NVMTL_BE_N);
+    syslog(LOG_ERR, "NullMoth: %s: GPU backend iris (libnmx_iris): %u of %d functions its own, %d shared with Vulkan",
+           getprogname(), own, NVMTL_BE_N, 28);
 }
 
 const struct nvmtl_be *nvmtl_backend(void)
@@ -261,6 +779,7 @@ int nvmtl_vk_bind_parked_sampler(nvk_cmdbuf *c, uint32_t set, uint32_t index, nv
 int nvmtl_vk_bind_sampler(nvk_cmdbuf *c, uint32_t set, uint32_t index, nvk_sampler *s) { return nvmtl_backend()->vk_bind_sampler(c, set, index, s); }
 int nvmtl_vk_bind_storage_view(nvk_cmdbuf *c, uint32_t set, uint32_t index, void *view) { return nvmtl_backend()->vk_bind_storage_view(c, set, index, view); }
 int nvmtl_vk_bind_texel_view(nvk_cmdbuf *c, uint32_t set, uint32_t index, void *view, int storage) { return nvmtl_backend()->vk_bind_texel_view(c, set, index, view, storage); }
+int nvmtl_vk_bind_texture(nvk_cmdbuf *c, uint32_t set, uint32_t index, nvk_image *img) { return nvmtl_backend()->vk_bind_texture(c, set, index, img); }
 int nvmtl_vk_bind_texture_view(nvk_cmdbuf *c, uint32_t set, uint32_t index, void *view) { return nvmtl_backend()->vk_bind_texture_view(c, set, index, view); }
 void nvmtl_vk_bind_time_take(uint64_t out[3]) { nvmtl_backend()->vk_bind_time_take(out); }
 void nvmtl_vk_bindless_drop(uint32_t slot) { nvmtl_backend()->vk_bindless_drop(slot); }
@@ -280,6 +799,7 @@ void nvmtl_vk_clear_take(uint64_t out[2]) { nvmtl_backend()->vk_clear_take(out);
 void nvmtl_vk_clock_refresh(void) { nvmtl_backend()->vk_clock_refresh(); }
 int nvmtl_vk_cmd_abandon(nvk_cmdbuf *c) { return nvmtl_backend()->vk_cmd_abandon(c); }
 int nvmtl_vk_cmd_alloc_occlusion(nvk_cmdbuf *c, uint32_t *query) { return nvmtl_backend()->vk_cmd_alloc_occlusion(c, query); }
+int nvmtl_vk_cmd_attachment_view(nvk_cmdbuf *c, nvk_image *img, int depth, uint32_t level, uint32_t slice, void **out, uint32_t *w, uint32_t *h) { return nvmtl_backend()->vk_cmd_attachment_view(c, img, depth, level, slice, out, w, h); }
 int nvmtl_vk_cmd_attachment_view_fmt(nvk_cmdbuf *c, nvk_image *img, int depth, uint32_t level, uint32_t slice, uint32_t vkfmt, int a8, void **out, uint32_t *w, uint32_t *h) { return nvmtl_backend()->vk_cmd_attachment_view_fmt(c, img, depth, level, slice, vkfmt, a8, out, w, h); }
 int nvmtl_vk_cmd_attachment_view_n(nvk_cmdbuf *c, nvk_image *img, int depth, uint32_t level, uint32_t slice, uint32_t nlayers, uint32_t vkfmt, int a8, void **out, uint32_t *w, uint32_t *h) { return nvmtl_backend()->vk_cmd_attachment_view_n(c, img, depth, level, slice, nlayers, vkfmt, a8, out, w, h); }
 void nvmtl_vk_cmd_barrier(nvk_cmdbuf *c) { nvmtl_backend()->vk_cmd_barrier(c); }
@@ -287,6 +807,9 @@ void nvmtl_vk_cmd_barrier_c2c(nvk_cmdbuf *c) { nvmtl_backend()->vk_cmd_barrier_c
 int nvmtl_vk_cmd_begin(nvk_queue *q, nvk_cmdbuf *out) { return nvmtl_backend()->vk_cmd_begin(q, out); }
 int nvmtl_vk_cmd_begin_occlusion(nvk_cmdbuf *c, uint32_t idx) { return nvmtl_backend()->vk_cmd_begin_occlusion(c, idx); }
 int nvmtl_vk_cmd_begin_pass(nvk_cmdbuf *c, const nvk_pass *ps, nvk_pipeline *p) { return nvmtl_backend()->vk_cmd_begin_pass(c, ps, p); }
+int nvmtl_vk_cmd_begin_render(nvk_cmdbuf *c, nvk_image *img, nvk_pipeline *p, const float clear[4]) { return nvmtl_backend()->vk_cmd_begin_render(c, img, p, clear); }
+int nvmtl_vk_cmd_begin_render_ex(nvk_cmdbuf *c, nvk_image *img, nvk_pipeline *p, const float clear[4], uint32_t load) { return nvmtl_backend()->vk_cmd_begin_render_ex(c, img, p, clear, load); }
+int nvmtl_vk_cmd_begin_render_ms(nvk_cmdbuf *c, nvk_image *img, nvk_pipeline *p, const float clear[4], uint32_t load, nvk_image *resolve) { return nvmtl_backend()->vk_cmd_begin_render_ms(c, img, p, clear, load, resolve); }
 void nvmtl_vk_cmd_bind_pipeline(nvk_cmdbuf *c, nvk_pipeline *p) { nvmtl_backend()->vk_cmd_bind_pipeline(c, p); }
 void nvmtl_vk_cmd_bind_set(nvk_cmdbuf *c, nvk_pipeline *p) { nvmtl_backend()->vk_cmd_bind_set(c, p); }
 int nvmtl_vk_cmd_blit_image_2d(nvk_cmdbuf *c, nvk_image *src, nvk_image *dst, uint32_t w, uint32_t h) { return nvmtl_backend()->vk_cmd_blit_image_2d(c, src, dst, w, h); }
@@ -294,13 +817,17 @@ int nvmtl_vk_cmd_build_accel(nvk_cmdbuf *c, nvk_accel *dst, const nvmtl_geom *g,
 int nvmtl_vk_cmd_clear_image(nvk_cmdbuf *c, nvk_image *img, const float clear[4]) { return nvmtl_backend()->vk_cmd_clear_image(c, img, clear); }
 int nvmtl_vk_cmd_copy_accel(nvk_cmdbuf *c, nvk_accel *src, nvk_accel *dst) { return nvmtl_backend()->vk_cmd_copy_accel(c, src, dst); }
 int nvmtl_vk_cmd_copy_buffer(nvk_cmdbuf *c, nvk_buffer *src, size_t srcOff, nvk_buffer *dst, size_t dstOff, size_t size) { return nvmtl_backend()->vk_cmd_copy_buffer(c, src, srcOff, dst, dstOff, size); }
+int nvmtl_vk_cmd_copy_buffer_to_image_layer(nvk_cmdbuf *c, nvk_buffer *b, size_t off, uint32_t row_bytes, nvk_image *img, uint32_t x, uint32_t y, uint32_t w, uint32_t h, uint32_t layer) { return nvmtl_backend()->vk_cmd_copy_buffer_to_image_layer(c, b, off, row_bytes, img, x, y, w, h, layer); }
 int nvmtl_vk_cmd_copy_buffer_to_image_level_layer(nvk_cmdbuf *c, nvk_buffer *b, size_t off, uint32_t row_bytes, nvk_image *img, uint32_t x, uint32_t y, uint32_t w, uint32_t h, uint32_t level, uint32_t layer) { return nvmtl_backend()->vk_cmd_copy_buffer_to_image_level_layer(c, b, off, row_bytes, img, x, y, w, h, level, layer); }
 int nvmtl_vk_cmd_copy_image(nvk_cmdbuf *c, nvk_image *src, uint32_t sx, uint32_t sy, nvk_image *dst, uint32_t dx, uint32_t dy, uint32_t w, uint32_t h) { return nvmtl_backend()->vk_cmd_copy_image(c, src, sx, sy, dst, dx, dy, w, h); }
 int nvmtl_vk_cmd_copy_image_sub(nvk_cmdbuf *c, nvk_image *src, uint32_t sl, uint32_t ss, uint32_t sx, uint32_t sy, nvk_image *dst, uint32_t dl, uint32_t ds, uint32_t dx, uint32_t dy, uint32_t w, uint32_t h) { return nvmtl_backend()->vk_cmd_copy_image_sub(c, src, sl, ss, sx, sy, dst, dl, ds, dx, dy, w, h); }
 int nvmtl_vk_cmd_copy_image_sub3(nvk_cmdbuf *c, nvk_image *src, uint32_t sl, uint32_t ss, uint32_t sx, uint32_t sy, uint32_t sz, nvk_image *dst, uint32_t dl, uint32_t ds, uint32_t dx, uint32_t dy, uint32_t dz, uint32_t w, uint32_t h, uint32_t depth) { return nvmtl_backend()->vk_cmd_copy_image_sub3(c, src, sl, ss, sx, sy, sz, dst, dl, ds, dx, dy, dz, w, h, depth); }
+int nvmtl_vk_cmd_copy_image_to_buffer_layer(nvk_cmdbuf *c, nvk_image *img, uint32_t x, uint32_t y, uint32_t w, uint32_t h, nvk_buffer *b, size_t off, uint32_t row_bytes, uint32_t layer) { return nvmtl_backend()->vk_cmd_copy_image_to_buffer_layer(c, img, x, y, w, h, b, off, row_bytes, layer); }
 int nvmtl_vk_cmd_copy_image_to_buffer_level_layer(nvk_cmdbuf *c, nvk_image *img, uint32_t x, uint32_t y, uint32_t w, uint32_t h, nvk_buffer *b, size_t off, uint32_t row_bytes, uint32_t level, uint32_t layer) { return nvmtl_backend()->vk_cmd_copy_image_to_buffer_level_layer(c, img, x, y, w, h, b, off, row_bytes, level, layer); }
 int nvmtl_vk_cmd_copy_occlusion(nvk_cmdbuf *c, uint32_t first, uint32_t count, nvk_buffer *dst, size_t off) { return nvmtl_backend()->vk_cmd_copy_occlusion(c, first, count, dst, off); }
 void nvmtl_vk_cmd_counts(uint64_t *begun, uint64_t *submitted, uint64_t *abandoned) { nvmtl_backend()->vk_cmd_counts(begun, submitted, abandoned); }
+void nvmtl_vk_cmd_dispatch(nvk_cmdbuf *c, nvk_pipeline *p, uint32_t gx, uint32_t gy, uint32_t gz) { nvmtl_backend()->vk_cmd_dispatch(c, p, gx, gy, gz); }
+void nvmtl_vk_cmd_dispatch_indirect(nvk_cmdbuf *c, nvk_pipeline *p, nvk_buffer *b, size_t off) { nvmtl_backend()->vk_cmd_dispatch_indirect(c, p, b, off); }
 void nvmtl_vk_cmd_dispatch_indirect_tg(nvk_cmdbuf *c, nvk_pipeline *p, nvk_buffer *b, size_t off, const uint32_t tgIn[3]) { nvmtl_backend()->vk_cmd_dispatch_indirect_tg(c, p, b, off, tgIn); }
 int nvmtl_vk_cmd_dispatch_sass(nvk_cmdbuf *c, const void *sass, uint32_t sass_len, uint32_t regs, uint32_t smem, uint32_t barriers, uint32_t nparams, const uint32_t threads[3], const uint32_t tg[3]) { return nvmtl_backend()->vk_cmd_dispatch_sass(c, sass, sass_len, regs, smem, barriers, nparams, threads, tg); }
 void nvmtl_vk_cmd_dispatch_threads(nvk_cmdbuf *c, nvk_pipeline *p, const uint32_t threads[3], const uint32_t tgIn[3]) { nvmtl_backend()->vk_cmd_dispatch_threads(c, p, threads, tgIn); }
@@ -315,6 +842,8 @@ void nvmtl_vk_cmd_end_render(nvk_cmdbuf *c) { nvmtl_backend()->vk_cmd_end_render
 int nvmtl_vk_cmd_fill_buffer(nvk_cmdbuf *c, nvk_buffer *b, size_t offset, size_t size, uint8_t value) { return nvmtl_backend()->vk_cmd_fill_buffer(c, b, offset, size, value); }
 int nvmtl_vk_cmd_image_gen_mipmaps(nvk_cmdbuf *c, nvk_image *img) { return nvmtl_backend()->vk_cmd_image_gen_mipmaps(c, img); }
 int nvmtl_vk_cmd_prepare_sampled_image(nvk_cmdbuf *c, nvk_image *img, int storage) { return nvmtl_backend()->vk_cmd_prepare_sampled_image(c, img, storage); }
+void nvmtl_vk_cmd_retire_occlusion(nvk_cmdbuf *c) { nvmtl_backend()->vk_cmd_retire_occlusion(c); }
+int nvmtl_vk_cmd_retire_view(nvk_cmdbuf *c, void *view) { return nvmtl_backend()->vk_cmd_retire_view(c, view); }
 void nvmtl_vk_cmd_set_blend_color(nvk_cmdbuf *c, const float rgba[4]) { nvmtl_backend()->vk_cmd_set_blend_color(c, rgba); }
 void nvmtl_vk_cmd_set_cull(nvk_cmdbuf *c, int mode) { nvmtl_backend()->vk_cmd_set_cull(c, mode); }
 void nvmtl_vk_cmd_set_depth(nvk_cmdbuf *c, int test, int write, int compare) { nvmtl_backend()->vk_cmd_set_depth(c, test, write, compare); }
@@ -326,6 +855,7 @@ int nvmtl_vk_cmd_set_provoking(nvk_cmdbuf *c, int last) { return nvmtl_backend()
 void nvmtl_vk_cmd_set_scissor(nvk_cmdbuf *c, int32_t x, int32_t y, uint32_t w, uint32_t h) { nvmtl_backend()->vk_cmd_set_scissor(c, x, y, w, h); }
 void nvmtl_vk_cmd_set_stencil(nvk_cmdbuf *c, int enable, const uint32_t *f, const uint32_t *b) { nvmtl_backend()->vk_cmd_set_stencil(c, enable, f, b); }
 void nvmtl_vk_cmd_set_stencil_ref(nvk_cmdbuf *c, uint32_t front, uint32_t back) { nvmtl_backend()->vk_cmd_set_stencil_ref(c, front, back); }
+int nvmtl_vk_cmd_set_topology(nvk_cmdbuf *c, unsigned mtlType) { return nvmtl_backend()->vk_cmd_set_topology(c, mtlType); }
 int nvmtl_vk_cmd_set_topology_restart(nvk_cmdbuf *c, unsigned mtlType, int restart) { return nvmtl_backend()->vk_cmd_set_topology_restart(c, mtlType, restart); }
 void nvmtl_vk_cmd_set_viewport(nvk_cmdbuf *c, float x, float y, float w, float h, float zn, float zf) { nvmtl_backend()->vk_cmd_set_viewport(c, x, y, w, h, zn, zf); }
 int nvmtl_vk_cmd_sum_occlusion(nvk_cmdbuf *c, nvk_buffer *src, size_t first, uint32_t count, nvk_buffer *dst, size_t offset) { return nvmtl_backend()->vk_cmd_sum_occlusion(c, src, first, count, dst, offset); }
@@ -339,10 +869,17 @@ int nvmtl_vk_compute_pipeline_create(const void *cs, size_t n, nvk_pipeline *out
 int nvmtl_vk_convert_instances(const void *mtl, uint32_t stride, uint32_t count, const uint64_t *as_addrs, uint32_t n_as, void *out, uint32_t mtl_type, uint32_t *uid_out, const uint32_t *as_ift) { return nvmtl_backend()->vk_convert_instances(mtl, stride, count, as_addrs, n_as, out, mtl_type, uid_out, as_ift); }
 void nvmtl_vk_copy_aspect_override(uint32_t aspect, uint32_t bpp) { nvmtl_backend()->vk_copy_aspect_override(aspect, bpp); }
 int nvmtl_vk_copy_buffer(nvk_queue *q, nvk_buffer *src, size_t srcOff, nvk_buffer *dst, size_t dstOff, size_t size) { return nvmtl_backend()->vk_copy_buffer(q, src, srcOff, dst, dstOff, size); }
+int nvmtl_vk_copy_buffer_to_image(nvk_queue *q, nvk_buffer *b, size_t off, uint32_t row_bytes, nvk_image *img, uint32_t x, uint32_t y, uint32_t w, uint32_t h) { return nvmtl_backend()->vk_copy_buffer_to_image(q, b, off, row_bytes, img, x, y, w, h); }
+int nvmtl_vk_copy_buffer_to_image_layer(nvk_queue *q, nvk_buffer *b, size_t off, uint32_t row_bytes, nvk_image *img, uint32_t x, uint32_t y, uint32_t w, uint32_t h, uint32_t layer) { return nvmtl_backend()->vk_copy_buffer_to_image_layer(q, b, off, row_bytes, img, x, y, w, h, layer); }
 int nvmtl_vk_copy_image(nvk_queue *q, nvk_image *src, uint32_t sx, uint32_t sy, nvk_image *dst, uint32_t dx, uint32_t dy, uint32_t w, uint32_t h) { return nvmtl_backend()->vk_copy_image(q, src, sx, sy, dst, dx, dy, w, h); }
+int nvmtl_vk_copy_image_to_buffer(nvk_queue *q, nvk_image *img, uint32_t x, uint32_t y, uint32_t w, uint32_t h, nvk_buffer *b, size_t off, uint32_t row_bytes) { return nvmtl_backend()->vk_copy_image_to_buffer(q, img, x, y, w, h, b, off, row_bytes); }
+int nvmtl_vk_copy_image_to_buffer_layer(nvk_queue *q, nvk_image *img, uint32_t x, uint32_t y, uint32_t w, uint32_t h, nvk_buffer *b, size_t off, uint32_t row_bytes, uint32_t layer) { return nvmtl_backend()->vk_copy_image_to_buffer_layer(q, img, x, y, w, h, b, off, row_bytes, layer); }
 void nvmtl_vk_counts(uint64_t *bm, uint64_t *bg, uint64_t *im, uint64_t *ig, size_t *bytes) { nvmtl_backend()->vk_counts(bm, bg, im, ig, bytes); }
+int nvmtl_vk_depth_create(uint32_t w, uint32_t h, nvk_image *out) { return nvmtl_backend()->vk_depth_create(w, h, out); }
+int nvmtl_vk_depth_create_ex(uint32_t w, uint32_t h, uint32_t vkfmt, uint32_t aspect, nvk_image *out) { return nvmtl_backend()->vk_depth_create_ex(w, h, vkfmt, aspect, out); }
 int nvmtl_vk_depth_create_ex_placed(uint32_t w, uint32_t h, uint32_t vkfmt, uint32_t aspect, nvk_heap *heap, size_t offset, nvk_image *out) { return nvmtl_backend()->vk_depth_create_ex_placed(w, h, vkfmt, aspect, heap, offset, out); }
 int nvmtl_vk_depth_create_full(uint32_t w, uint32_t h, uint32_t vkfmt, uint32_t aspect, uint32_t samples, uint32_t mtl_type, uint32_t layers, uint32_t mips, nvk_image *out) { return nvmtl_backend()->vk_depth_create_full(w, h, vkfmt, aspect, samples, mtl_type, layers, mips, out); }
+int nvmtl_vk_depth_create_ms(uint32_t w, uint32_t h, uint32_t vkfmt, uint32_t aspect, uint32_t samples, nvk_image *out) { return nvmtl_backend()->vk_depth_create_ms(w, h, vkfmt, aspect, samples, out); }
 const char * nvmtl_vk_device_name(void) { return nvmtl_backend()->vk_device_name(); }
 uint32_t nvmtl_vk_diagnostic_policy(void) { return nvmtl_backend()->vk_diagnostic_policy(); }
 void nvmtl_vk_ds_time_take(uint64_t out[3]) { nvmtl_backend()->vk_ds_time_take(out); }
@@ -350,32 +887,50 @@ int nvmtl_vk_dual_src(void) { return nvmtl_backend()->vk_dual_src(); }
 void nvmtl_vk_emb_note(nvk_cmdbuf *c, uint32_t set, const void *fn, const uint64_t *key, uint32_t n) { nvmtl_backend()->vk_emb_note(c, set, fn, key, n); }
 int nvmtl_vk_emb_same(nvk_cmdbuf *c, uint32_t set, const void *fn, const uint64_t *key, uint32_t n) { return nvmtl_backend()->vk_emb_same(c, set, fn, key, n); }
 uint64_t nvmtl_vk_fb_time_take(void) { return nvmtl_backend()->vk_fb_time_take(); }
+int nvmtl_vk_fill_buffer(nvk_queue *q, nvk_buffer *b, size_t offset, size_t size, uint8_t value) { return nvmtl_backend()->vk_fill_buffer(q, b, offset, size, value); }
+int nvmtl_vk_format_block(uint32_t f, uint32_t *bw, uint32_t *bh, uint32_t *block_bytes) { return nvmtl_backend()->vk_format_block(f, bw, bh, block_bytes); }
 int nvmtl_vk_format_is_storage(uint32_t vkfmt) { return nvmtl_backend()->vk_format_is_storage(vkfmt); }
 int nvmtl_vk_gpu_timestamp(uint64_t *cpu_ns, uint64_t *gpu) { return nvmtl_backend()->vk_gpu_timestamp(cpu_ns, gpu); }
 void nvmtl_vk_gsub_nvk_stats(uint64_t *out, unsigned n) { nvmtl_backend()->vk_gsub_nvk_stats(out, n); }
 int nvmtl_vk_has_unified_memory(void) { return nvmtl_backend()->vk_has_unified_memory(); }
+int nvmtl_vk_have_polygon_mode(void) { return nvmtl_backend()->vk_have_polygon_mode(); }
 int nvmtl_vk_have_provoking_last(void) { return nvmtl_backend()->vk_have_provoking_last(); }
 int nvmtl_vk_heap_create(size_t size, int host_visible, nvk_heap *out) { return nvmtl_backend()->vk_heap_create(size, host_visible, out); }
 void nvmtl_vk_heap_destroy(nvk_heap *h) { nvmtl_backend()->vk_heap_destroy(h); }
 size_t nvmtl_vk_host_import_align(void) { return nvmtl_backend()->vk_host_import_align(); }
+int nvmtl_vk_image_create(uint32_t w, uint32_t h, nvk_image *out) { return nvmtl_backend()->vk_image_create(w, h, out); }
 int nvmtl_vk_image_create_buffer_alias(uint32_t w, uint32_t h, uint32_t vkfmt, uint32_t bpp, int a8, int storage, int render, const nvk_buffer *b, size_t offset, size_t row_pitch, nvk_image *out) { return nvmtl_backend()->vk_image_create_buffer_alias(w, h, vkfmt, bpp, a8, storage, render, b, offset, row_pitch, out); }
 int nvmtl_vk_image_create_buffer_alias_mod(uint32_t w, uint32_t h, uint32_t vkfmt, uint32_t bpp, int a8, int storage, int render, const nvk_buffer *b, size_t offset, size_t row_pitch, uint64_t modifier, nvk_image *out) { return nvmtl_backend()->vk_image_create_buffer_alias_mod(w, h, vkfmt, bpp, a8, storage, render, b, offset, row_pitch, modifier, out); }
+int nvmtl_vk_image_create_ex(uint32_t w, uint32_t h, uint32_t vkfmt, uint32_t bpp, int a8, uint32_t mips, nvk_image *out) { return nvmtl_backend()->vk_image_create_ex(w, h, vkfmt, bpp, a8, mips, out); }
+int nvmtl_vk_image_create_ex2(uint32_t w, uint32_t h, uint32_t vkfmt, uint32_t bpp, int a8, uint32_t mips, int storage, nvk_image *out) { return nvmtl_backend()->vk_image_create_ex2(w, h, vkfmt, bpp, a8, mips, storage, out); }
+int nvmtl_vk_image_create_fmt(uint32_t w, uint32_t h, int bgra, nvk_image *out) { return nvmtl_backend()->vk_image_create_fmt(w, h, bgra, out); }
+int nvmtl_vk_image_create_mips(uint32_t w, uint32_t h, int bgra, uint32_t mips, nvk_image *out) { return nvmtl_backend()->vk_image_create_mips(w, h, bgra, mips, out); }
+int nvmtl_vk_image_create_ms(uint32_t w, uint32_t h, uint32_t vkfmt, uint32_t bpp, uint32_t samples, nvk_image *out) { return nvmtl_backend()->vk_image_create_ms(w, h, vkfmt, bpp, samples, out); }
 int nvmtl_vk_image_create_ms_full(uint32_t w, uint32_t h, uint32_t vkfmt, uint32_t bpp, uint32_t samples, uint32_t mtl_type, uint32_t layers, nvk_image *out) { return nvmtl_backend()->vk_image_create_ms_full(w, h, vkfmt, bpp, samples, mtl_type, layers, out); }
 int nvmtl_vk_image_create_typed(uint32_t w, uint32_t h, uint32_t vkfmt, uint32_t bpp, int a8, uint32_t mips, int storage, uint32_t mtl_type, uint32_t layers, nvk_image *out) { return nvmtl_backend()->vk_image_create_typed(w, h, vkfmt, bpp, a8, mips, storage, mtl_type, layers, out); }
 int nvmtl_vk_image_create_typed_placed(uint32_t w, uint32_t h, uint32_t vkfmt, uint32_t bpp, int a8, uint32_t mips, int storage, uint32_t mtl_type, uint32_t layers, nvk_heap *heap, size_t offset, nvk_image *out) { return nvmtl_backend()->vk_image_create_typed_placed(w, h, vkfmt, bpp, a8, mips, storage, mtl_type, layers, heap, offset, out); }
 void nvmtl_vk_image_destroy(nvk_image *i) { nvmtl_backend()->vk_image_destroy(i); }
 void nvmtl_vk_image_free_backing(nvk_image *o) { nvmtl_backend()->vk_image_free_backing(o); }
+int nvmtl_vk_image_gen_mipmaps(nvk_queue *q, nvk_image *img) { return nvmtl_backend()->vk_image_gen_mipmaps(q, img); }
 int nvmtl_vk_image_migrate(nvk_image *i, int to_sysmem, int a8, nvk_image *old_out) { return nvmtl_backend()->vk_image_migrate(i, to_sysmem, a8, old_out); }
 int nvmtl_vk_image_placed_fits(const nvk_image *img, size_t len) { return nvmtl_backend()->vk_image_placed_fits(img, len); }
 int nvmtl_vk_image_read(nvk_queue *q, nvk_image *img, void *dst, size_t row_bytes) { return nvmtl_backend()->vk_image_read(q, img, dst, row_bytes); }
+int nvmtl_vk_image_read_region(nvk_queue *q, nvk_image *img, void *dst, size_t row_bytes, uint32_t x, uint32_t y, uint32_t w, uint32_t h) { return nvmtl_backend()->vk_image_read_region(q, img, dst, row_bytes, x, y, w, h); }
+int nvmtl_vk_image_read_region_level(nvk_queue *q, nvk_image *img, void *dst, size_t row_bytes, uint32_t x, uint32_t y, uint32_t w, uint32_t h, uint32_t level) { return nvmtl_backend()->vk_image_read_region_level(q, img, dst, row_bytes, x, y, w, h, level); }
 int nvmtl_vk_image_read_region_level_layer(nvk_queue *q, nvk_image *img, void *dst, size_t row_bytes, uint32_t x, uint32_t y, uint32_t w, uint32_t h, uint32_t level, uint32_t layer) { return nvmtl_backend()->vk_image_read_region_level_layer(q, img, dst, row_bytes, x, y, w, h, level, layer); }
 int nvmtl_vk_image_reback(nvk_image *i, int to_sysmem, int a8) { return nvmtl_backend()->vk_image_reback(i, to_sysmem, a8); }
 int nvmtl_vk_image_size_align(uint32_t w, uint32_t h, uint32_t vkfmt, uint32_t mips, uint32_t mtl_type, uint32_t layers, int depth_attachment, int storage, size_t *out_size, size_t *out_align) { return nvmtl_backend()->vk_image_size_align(w, h, vkfmt, mips, mtl_type, layers, depth_attachment, storage, out_size, out_align); }
+void nvmtl_vk_image_upload_barrier(nvk_image *img) { nvmtl_backend()->vk_image_upload_barrier(img); }
+int nvmtl_vk_image_view_create(nvk_image *img, int bgra, uint32_t baseLevel, uint32_t levelCount, void **out_view) { return nvmtl_backend()->vk_image_view_create(img, bgra, baseLevel, levelCount, out_view); }
+int nvmtl_vk_image_view_create_aspect(nvk_image *img, uint32_t vkfmt, uint32_t aspect, uint32_t baseLevel, uint32_t levelCount, void **out_view) { return nvmtl_backend()->vk_image_view_create_aspect(img, vkfmt, aspect, baseLevel, levelCount, out_view); }
+int nvmtl_vk_image_view_create_ex(nvk_image *img, uint32_t vkfmt, int a8, uint32_t baseLevel, uint32_t levelCount, void **out_view) { return nvmtl_backend()->vk_image_view_create_ex(img, vkfmt, a8, baseLevel, levelCount, out_view); }
 int nvmtl_vk_image_view_create_range(nvk_image *img, uint32_t vkfmt, int a8, uint32_t baseLevel, uint32_t levelCount, uint32_t baseLayer, uint32_t layerCount, uint32_t mtl_view_type, void **out_view) { return nvmtl_backend()->vk_image_view_create_range(img, vkfmt, a8, baseLevel, levelCount, baseLayer, layerCount, mtl_view_type, out_view); }
 int nvmtl_vk_image_view_create_range_aspect(nvk_image *img, uint32_t vkfmt, int a8, uint32_t aspect, uint32_t baseLevel, uint32_t levelCount, uint32_t baseLayer, uint32_t layerCount, uint32_t mtl_view_type, void **out_view) { return nvmtl_backend()->vk_image_view_create_range_aspect(img, vkfmt, a8, aspect, baseLevel, levelCount, baseLayer, layerCount, mtl_view_type, out_view); }
 int nvmtl_vk_image_view_create_range_swz(nvk_image *img, uint32_t vkfmt, int a8, uint32_t baseLevel, uint32_t levelCount, uint32_t baseLayer, uint32_t layerCount, uint32_t mtl_view_type, const uint8_t mtl_swz[4], void **out_view) { return nvmtl_backend()->vk_image_view_create_range_swz(img, vkfmt, a8, baseLevel, levelCount, baseLayer, layerCount, mtl_view_type, mtl_swz, out_view); }
 void nvmtl_vk_image_view_destroy(void *view) { nvmtl_backend()->vk_image_view_destroy(view); }
 int nvmtl_vk_image_write(nvk_queue *q, nvk_image *img, const void *src, size_t row_bytes) { return nvmtl_backend()->vk_image_write(q, img, src, row_bytes); }
+int nvmtl_vk_image_write_region(nvk_queue *q, nvk_image *img, const void *src, size_t row_bytes, uint32_t x, uint32_t y, uint32_t w, uint32_t h) { return nvmtl_backend()->vk_image_write_region(q, img, src, row_bytes, x, y, w, h); }
+int nvmtl_vk_image_write_region_level(nvk_queue *q, nvk_image *img, const void *src, size_t row_bytes, uint32_t x, uint32_t y, uint32_t w, uint32_t h, uint32_t level) { return nvmtl_backend()->vk_image_write_region_level(q, img, src, row_bytes, x, y, w, h, level); }
 int nvmtl_vk_image_write_region_level_layer(nvk_queue *q, nvk_image *img, const void *src, size_t row_bytes, uint32_t x, uint32_t y, uint32_t w, uint32_t h, uint32_t level, uint32_t layer) { return nvmtl_backend()->vk_image_write_region_level_layer(q, img, src, row_bytes, x, y, w, h, level, layer); }
 void nvmtl_vk_inflight_free(nvmtl_inflight *f) { nvmtl_backend()->vk_inflight_free(f); }
 nvmtl_inflight * nvmtl_vk_inflight_new(void) { return nvmtl_backend()->vk_inflight_new(); }
@@ -383,14 +938,23 @@ int nvmtl_vk_init(void) { return nvmtl_backend()->vk_init(); }
 int nvmtl_vk_interval_seconds(const nvmtl_gpu_interval *t, double *start, double *end) { return nvmtl_backend()->vk_interval_seconds(t, start, end); }
 void nvmtl_vk_ipark_trim(void) { nvmtl_backend()->vk_ipark_trim(); }
 void nvmtl_vk_limits(uint32_t *layers, uint32_t *shared_bytes, uint32_t wg[3], uint32_t *wg_inv, uint32_t *sm) { nvmtl_backend()->vk_limits(layers, shared_bytes, wg, wg_inv, sm); }
+void nvmtl_vk_mem_split(uint64_t *vram, uint64_t *sys) { nvmtl_backend()->vk_mem_split(vram, sys); }
 void nvmtl_vk_mesa_census(void) { nvmtl_backend()->vk_mesa_census(); }
 int nvmtl_vk_mig_batch_begin(void) { return nvmtl_backend()->vk_mig_batch_begin(); }
 int nvmtl_vk_mig_batch_end(void) { return nvmtl_backend()->vk_mig_batch_end(); }
 void nvmtl_vk_parked_samplers_keep(nvk_cmdbuf *c, uint32_t set, uint32_t keep) { nvmtl_backend()->vk_parked_samplers_keep(c, set, keep); }
 int nvmtl_vk_pass_kind(const nvk_pass *ps) { return nvmtl_backend()->vk_pass_kind(ps); }
 int nvmtl_vk_pipeline_compatible(const nvk_rtsig *sig, const nvk_pipeline *p) { return nvmtl_backend()->vk_pipeline_compatible(sig, p); }
+int nvmtl_vk_pipeline_create(const void *vs, size_t vn, const void *fs, size_t fn, nvk_pipeline *out) { return nvmtl_backend()->vk_pipeline_create(vs, vn, fs, fn, out); }
+int nvmtl_vk_pipeline_create_blend(const void *vs, size_t vn, const void *fs, size_t fn, uint32_t vkfmt, uint32_t depthfmt, const nvk_blend_state *blend, nvk_pipeline *out) { return nvmtl_backend()->vk_pipeline_create_blend(vs, vn, fs, fn, vkfmt, depthfmt, blend, out); }
 int nvmtl_vk_pipeline_create_depth(const void *vs, size_t vn, const void *fs, size_t fn, int bgra, int hasDepth, nvk_pipeline *out) { return nvmtl_backend()->vk_pipeline_create_depth(vs, vn, fs, fn, bgra, hasDepth, out); }
+int nvmtl_vk_pipeline_create_ex(const void *vs, size_t vn, const void *fs, size_t fn, uint32_t vkfmt, int hasDepth, nvk_pipeline *out) { return nvmtl_backend()->vk_pipeline_create_ex(vs, vn, fs, fn, vkfmt, hasDepth, out); }
+int nvmtl_vk_pipeline_create_ex2(const void *vs, size_t vn, const void *fs, size_t fn, uint32_t vkfmt, uint32_t depthfmt, nvk_pipeline *out) { return nvmtl_backend()->vk_pipeline_create_ex2(vs, vn, fs, fn, vkfmt, depthfmt, out); }
+int nvmtl_vk_pipeline_create_fmt(const void *vs, size_t vn, const void *fs, size_t fn, int bgra, nvk_pipeline *out) { return nvmtl_backend()->vk_pipeline_create_fmt(vs, vn, fs, fn, bgra, out); }
 int nvmtl_vk_pipeline_create_rt(const void *vs, size_t vn, const void *fs, size_t fn, const nvk_rt *rt, const void *vin, uint32_t samples, const nvk_tess_desc *td, void *out) { return nvmtl_backend()->vk_pipeline_create_rt(vs, vn, fs, fn, rt, vin, samples, td, out); }
+int nvmtl_vk_pipeline_create_tess(const void *vs, size_t vn, const void *fs, size_t fn, uint32_t vkfmt, uint32_t depthfmt, const void *blend, const void *vin, uint32_t samples, const nvk_tess_desc *td, void *out) { return nvmtl_backend()->vk_pipeline_create_tess(vs, vn, fs, fn, vkfmt, depthfmt, blend, vin, samples, td, out); }
+int nvmtl_vk_pipeline_create_vin(const void *vs, size_t vn, const void *fs, size_t fn, uint32_t vkfmt, uint32_t depthfmt, const nvk_blend_state *blend, const nvk_vertex_input *vin, nvk_pipeline *out) { return nvmtl_backend()->vk_pipeline_create_vin(vs, vn, fs, fn, vkfmt, depthfmt, blend, vin, out); }
+int nvmtl_vk_pipeline_create_vin_ms(const void *vs, size_t vn, const void *fs, size_t fn, uint32_t vkfmt, uint32_t depthfmt, const void *blend_, const void *vin_, uint32_t samples, void *out_) { return nvmtl_backend()->vk_pipeline_create_vin_ms(vs, vn, fs, fn, vkfmt, depthfmt, blend_, vin_, samples, out_); }
 void nvmtl_vk_pipeline_destroy(nvk_pipeline *p) { nvmtl_backend()->vk_pipeline_destroy(p); }
 void nvmtl_vk_pipeline_sig(const nvk_pipeline *p, nvk_rtsig *out) { nvmtl_backend()->vk_pipeline_sig(p, out); }
 int nvmtl_vk_pipeline_stats(void *pipe, char *out, size_t n) { return nvmtl_backend()->vk_pipeline_stats(pipe, out, n); }
@@ -414,11 +978,14 @@ int nvmtl_vk_sampler_create_desc(const nvmtl_sampler_desc *desc, nvk_sampler *ou
 void nvmtl_vk_sampler_destroy(nvk_sampler *s) { nvmtl_backend()->vk_sampler_destroy(s); }
 uint16_t nvmtl_vk_set_accelerator(mach_port_t accel) { return nvmtl_backend()->vk_set_accelerator(accel); }
 int nvmtl_vk_srgb_format(uint32_t fmt) { return nvmtl_backend()->vk_srgb_format(fmt); }
+int nvmtl_vk_submit_begin_at(nvk_cmdbuf *c, nvmtl_inflight *f, const char *who) { return nvmtl_backend()->vk_submit_begin_at(c, f, who); }
 int nvmtl_vk_submit_finish(nvmtl_inflight *f) { return nvmtl_backend()->vk_submit_finish(f); }
+int nvmtl_vk_submit_wait_at(nvk_cmdbuf *c, const char *who) { return nvmtl_backend()->vk_submit_wait_at(c, who); }
 void nvmtl_vk_submit_wait_stats(uint64_t *total_ns, uint64_t *waits) { nvmtl_backend()->vk_submit_wait_stats(total_ns, waits); }
 void nvmtl_vk_surf_done(uint32_t surface_id, uint64_t seq) { nvmtl_backend()->vk_surf_done(surface_id, seq); }
 uint64_t nvmtl_vk_surf_pending(uint32_t surface_id) { return nvmtl_backend()->vk_surf_pending(surface_id); }
 void nvmtl_vk_surf_publish(uint32_t surface_id) { nvmtl_backend()->vk_surf_publish(surface_id); }
+int nvmtl_vk_surf_sync_waits(void) { return nvmtl_backend()->vk_surf_sync_waits(); }
 int nvmtl_vk_surface_dirty(uint32_t surfaceID, uint32_t plane) { return nvmtl_backend()->vk_surface_dirty(surfaceID, plane); }
 int nvmtl_vk_surface_expect(uint32_t surface, const void *base, size_t len) { return nvmtl_backend()->vk_surface_expect(surface, base, len); }
 int nvmtl_vk_surface_share_on(void) { return nvmtl_backend()->vk_surface_share_on(); }
