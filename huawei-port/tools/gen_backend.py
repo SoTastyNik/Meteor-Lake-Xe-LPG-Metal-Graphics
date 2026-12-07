@@ -33,7 +33,7 @@ COMMON = {
     'vk_bind_counts', 'vk_bind_time_take', 'vk_bp_time_take', 'vk_bpt_time_take', 'vk_clear_take', 'vk_cmp_take',
     'vk_cmd_counts', 'vk_counts', 'vk_command_pool_stats', 'vk_ds_time_take', 'vk_fb_time_take', 'vk_rp_time_take',
     'vk_submit_wait_stats', 'vk_gsub_nvk_stats', 'vk_res1_stats', 'vk_res2_stats', 'vk_res3_stats', 'vk_mesa_census',
-    'vk_diagnostic_policy', 'vk_srgb_format', 'vk_vendor',
+    'vk_diagnostic_policy', 'vk_srgb_format', 'vk_vendor', 'vk_format_block',
 }
 
 src = VK.read_text(encoding='utf-8')

@@ -368,7 +368,6 @@ static int nvmtl_stub_vk_dual_src(void) { NVMTL_BE_STUB("vk_dual_src"); return 0
 static void nvmtl_stub_vk_emb_note(nvk_cmdbuf *c, uint32_t set, const void *fn, const uint64_t *key, uint32_t n) { NVMTL_BE_STUB("vk_emb_note"); }
 static int nvmtl_stub_vk_emb_same(nvk_cmdbuf *c, uint32_t set, const void *fn, const uint64_t *key, uint32_t n) { NVMTL_BE_STUB("vk_emb_same"); return 0; }
 static int nvmtl_stub_vk_fill_buffer(nvk_queue *q, nvk_buffer *b, size_t offset, size_t size, uint8_t value) { NVMTL_BE_STUB("vk_fill_buffer"); return -1; }
-static int nvmtl_stub_vk_format_block(uint32_t f, uint32_t *bw, uint32_t *bh, uint32_t *block_bytes) { NVMTL_BE_STUB("vk_format_block"); return -1; }
 static int nvmtl_stub_vk_format_is_storage(uint32_t vkfmt) { NVMTL_BE_STUB("vk_format_is_storage"); return 0; }
 static int nvmtl_stub_vk_gpu_timestamp(uint64_t *cpu_ns, uint64_t *gpu) { NVMTL_BE_STUB("vk_gpu_timestamp"); return -1; }
 static int nvmtl_stub_vk_has_unified_memory(void) { NVMTL_BE_STUB("vk_has_unified_memory"); return 0; }
@@ -626,7 +625,7 @@ static void nvmtl_backend_pick(void)
     t->vk_emb_same = iris->vk_emb_same ? (own++, iris->vk_emb_same) : nvmtl_stub_vk_emb_same;
     t->vk_fb_time_take = iris->vk_fb_time_take ? (own++, iris->vk_fb_time_take) : nvmtl_be_vulkan.vk_fb_time_take;
     t->vk_fill_buffer = iris->vk_fill_buffer ? (own++, iris->vk_fill_buffer) : nvmtl_stub_vk_fill_buffer;
-    t->vk_format_block = iris->vk_format_block ? (own++, iris->vk_format_block) : nvmtl_stub_vk_format_block;
+    t->vk_format_block = iris->vk_format_block ? (own++, iris->vk_format_block) : nvmtl_be_vulkan.vk_format_block;
     t->vk_format_is_storage = iris->vk_format_is_storage ? (own++, iris->vk_format_is_storage) : nvmtl_stub_vk_format_is_storage;
     t->vk_gpu_timestamp = iris->vk_gpu_timestamp ? (own++, iris->vk_gpu_timestamp) : nvmtl_stub_vk_gpu_timestamp;
     t->vk_gsub_nvk_stats = iris->vk_gsub_nvk_stats ? (own++, iris->vk_gsub_nvk_stats) : nvmtl_be_vulkan.vk_gsub_nvk_stats;
@@ -746,7 +745,7 @@ static void nvmtl_backend_pick(void)
     g_nvmtl_be = t;
     g_nvmtl_be_iris = 1;
     syslog(LOG_ERR, "NullMoth: %s: GPU backend iris (libnmx_iris): %u of %d functions its own, %d shared with Vulkan",
-           getprogname(), own, NVMTL_BE_N, 28);
+           getprogname(), own, NVMTL_BE_N, 29);
 }
 
 const struct nvmtl_be *nvmtl_backend(void)

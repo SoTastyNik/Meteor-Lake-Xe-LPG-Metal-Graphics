@@ -31,3 +31,23 @@
 #define NMXI_HAVE_vk_buffer_retire 1
 #define NMXI_HAVE_vk_buffer_address 1
 #define NMXI_HAVE_vk_buffer_size_align 1
+
+/* 4.2a: images, views, samplers, image data, the bindless heap */
+#define NMXI_HAVE_vk_format_is_storage 1
+#define NMXI_HAVE_vk_image_create_typed 1
+#define NMXI_HAVE_vk_image_destroy 1
+#define NMXI_HAVE_vk_image_upload_barrier 1
+#define NMXI_HAVE_vk_image_view_create_range 1
+#define NMXI_HAVE_vk_image_view_create_range_aspect 1
+#define NMXI_HAVE_vk_image_view_create_range_swz 1
+#define NMXI_HAVE_vk_image_view_destroy 1
+#define NMXI_HAVE_vk_image_write_region_level_layer 1
+#define NMXI_HAVE_vk_image_read_region_level_layer 1
+#define NMXI_HAVE_vk_image_write 1
+#define NMXI_HAVE_vk_image_read 1
+#define NMXI_HAVE_vk_sampler_create 1
+#define NMXI_HAVE_vk_sampler_create_desc 1
+#define NMXI_HAVE_vk_sampler_destroy 1
+#define NMXI_HAVE_vk_bindless_put 1
+#define NMXI_HAVE_vk_bindless_drop 1
+#define NMXI_HAVE_vk_bindless_rewrite 1
