@@ -742,6 +742,10 @@ static void nvmtl_backend_pick(void)
     t->vk_vram_room = iris->vk_vram_room ? (own++, iris->vk_vram_room) : nvmtl_stub_vk_vram_room;
     t->vk_windowserver_serial = iris->vk_windowserver_serial ? (own++, iris->vk_windowserver_serial) : nvmtl_stub_vk_windowserver_serial;
     t->vk_working_set = iris->vk_working_set ? (own++, iris->vk_working_set) : nvmtl_stub_vk_working_set;
+    /* the prologue hooks iris calls around a submission (they are set later, so their addresses) */
+    typedef void (*host_fn)(void *const hooks[2]);
+    host_fn host = (host_fn)dlsym(lib, "nmxi_backend_host");
+    if (host) { void *const hooks[2] = { (void *)&nvmtl_pre_submit_hook, (void *)&nvmtl_pre_release_hook }; host(hooks); }
     g_nvmtl_be = t;
     g_nvmtl_be_iris = 1;
     syslog(LOG_ERR, "NullMoth: %s: GPU backend iris (libnmx_iris): %u of %d functions its own, %d shared with Vulkan",

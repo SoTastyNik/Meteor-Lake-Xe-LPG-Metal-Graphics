@@ -24,9 +24,8 @@
 #include <syslog.h>
 #include <unistd.h>
 
-#include "nmxi_be.h"
+#include "nmxi_be_int.h"
 #include "nvmtl_desktop_policy.h"
-#include "nmxi.h"
 
 #include "pipe/p_context.h"
 #include "pipe/p_defines.h"
@@ -37,35 +36,10 @@
 #include "util/u_inlines.h"
 #include "vulkan/util/vk_format.h"
 
-/* iris (iris_context.c, NullMoth additions) */
-uint64_t iris_nmx_resource_address(struct pipe_resource *res);
-struct pipe_resource *iris_nmx_resource_on(struct pipe_screen *pscreen, const struct pipe_resource *templ,
-                                           struct pipe_resource *backing, uint64_t offset,
-                                           uint64_t modifier, uint32_t row_pitch);
-bool iris_nmx_texture_layout(struct pipe_screen *pscreen, const struct pipe_resource *templ,
-                             uint64_t *size, uint64_t *align);
-void *iris_nmx_buffer_map(struct pipe_resource *res);
-uint32_t iris_nmx_heap_slots(struct pipe_screen *pscreen);
-bool iris_nmx_heap_set(struct pipe_context *ctx, uint32_t slot, struct pipe_sampler_view *view);
-
-struct pipe_context *nmxi_pipe_context(struct nmxi *n);   /* nmxi.c */
-struct pipe_screen *nmxi_pipe_screen(struct nmxi *n);     /* nmxi.c */
-
 #define NMXI_PCI_DEVICE 0x7d55   /* the MateBook 14's Arc (MTL-H); the plugin's policies are keyed on it */
 
-static struct {
-   pthread_mutex_t lock;
-   int state;                    /* 1 up, -1 down */
-   int fd;
-   struct nmxi *n;
-   struct pipe_screen *screen;
-   struct pipe_context *ctx;
-   char name[128];
-   _Atomic uint64_t alloc_bytes;
-} g_be = { .lock = PTHREAD_MUTEX_INITIALIZER };
+struct be_state g_be = { .lock = PTHREAD_MUTEX_INITIALIZER };
 static pthread_once_t g_be_once = PTHREAD_ONCE_INIT;
-
-#define BE_LOG(...) syslog(LOG_ERR, "NullMoth: iris backend: " __VA_ARGS__)
 
 static void
 be_initialize_once(void)
@@ -1084,4 +1058,16 @@ nmxi_be_vk_image_placed_fits(const nvk_image *img, size_t len)
 {
    (void)len;
    return img && img->img;
+}
+
+uint32_t
+be_heap_slot_of(void *view)
+{
+   if (!view)
+      return 0;
+   pthread_mutex_lock(&g_heap.lock);
+   const int at = be_viewmap_find_locked(view);
+   const uint32_t slot = at >= 0 ? g_heap.val[at] : 0;
+   pthread_mutex_unlock(&g_heap.lock);
+   return slot ? slot : nmxi_be_vk_bindless_put(view);
 }

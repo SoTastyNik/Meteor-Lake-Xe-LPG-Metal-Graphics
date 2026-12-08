@@ -210,7 +210,11 @@ for n, r, p in funcs:
     f = field(n)
     fallback = 'nvmtl_be_vulkan.%s' % f if f in COMMON else 'nvmtl_stub_%s' % f
     d.append('    t->%s = iris->%s ? (own++, iris->%s) : %s;' % (f, f, f, fallback))
-d += ['    g_nvmtl_be = t;',
+d += ['    /* the prologue hooks iris calls around a submission (they are set later, so their addresses) */',
+      '    typedef void (*host_fn)(void *const hooks[2]);',
+      '    host_fn host = (host_fn)dlsym(lib, "nmxi_backend_host");',
+      '    if (host) { void *const hooks[2] = { (void *)&nvmtl_pre_submit_hook, (void *)&nvmtl_pre_release_hook }; host(hooks); }',
+      '    g_nvmtl_be = t;',
       '    g_nvmtl_be_iris = 1;',
       '    syslog(LOG_ERR, "NullMoth: %s: GPU backend iris (libnmx_iris): %u of %d functions its own, %d shared with Vulkan",',
       '           getprogname(), own, NVMTL_BE_N, %d);' % len(COMMON),
