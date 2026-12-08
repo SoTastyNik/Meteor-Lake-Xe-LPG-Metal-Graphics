@@ -896,7 +896,7 @@ nmxi_be_vk_cmd_copy_buffer_to_image_level_layer(nvk_cmdbuf *c, nvk_buffer *b, si
    struct be_op *op = rec_op(c, OP_BUF2IMG);
    if (!op)
       return -1;
-   op->u.bi = (typeof(op->u.bi)) { .buf = b->buf, .img = img->img, .off = off, .row = row_bytes, .x = x, .y = y,
+   op->u.bi = (__typeof__(op->u.bi)) { .buf = b->buf, .img = img->img, .off = off, .row = row_bytes, .x = x, .y = y,
                                    .w = w, .h = h, .level = level, .layer = layer, .bh = img->bh ? img->bh : 1 };
    return 0;
 }
@@ -911,7 +911,7 @@ nmxi_be_vk_cmd_copy_image_to_buffer_level_layer(nvk_cmdbuf *c, nvk_image *img, u
    struct be_op *op = rec_op(c, OP_IMG2BUF);
    if (!op)
       return -1;
-   op->u.bi = (typeof(op->u.bi)) { .buf = b->buf, .img = img->img, .off = off, .row = row_bytes, .x = x, .y = y,
+   op->u.bi = (__typeof__(op->u.bi)) { .buf = b->buf, .img = img->img, .off = off, .row = row_bytes, .x = x, .y = y,
                                    .w = w, .h = h, .level = level, .layer = layer, .bh = img->bh ? img->bh : 1 };
    return 0;
 }
